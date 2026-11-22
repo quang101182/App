@@ -45,7 +45,7 @@ const os = require('os');
 // Source UNIQUE de la version : la banniere de demarrage et /health la lisent
 // toutes les deux ici. Le 07/09 elles avaient diverge (1.30.0 vs 1.32.0), ce qui
 // rend le log de demarrage menteur — donc inutilisable pour verifier un deploiement.
-const SERVER_VERSION = '1.39.0';   // 1.39.0 (11/10/2026) : MAI recoupe une tranche sur le bug de decodage Azure. 1.38.0 (03/10/2026) : moteur MAI-Transcribe-2 (mai2, mai2-openrouter)
+const SERVER_VERSION = '1.40.0';   // 1.40.0 (22/11/2026) : MAI rend les gros mots en clair (profanityFilterMode None, Microsoft masque par defaut). 1.39.0 (11/10/2026) : MAI recoupe une tranche sur le bug de decodage Azure. 1.38.0 (03/10/2026) : moteur MAI-Transcribe-2 (mai2, mai2-openrouter)
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const FLY_SECRET = process.env.FLY_SECRET || '';
 const MAX_CONCURRENT_JOBS = parseInt(process.env.MAX_CONCURRENT_JOBS || '2', 10);
@@ -1131,7 +1131,8 @@ async function transcribeWithMai({ jobId, wavBuffer, chunkIdx, srcLang, sttEngin
       let mots = [];
       if (!viaOR) {
         const def = { enhancedMode: { enabled: true, model: 'MAI-Transcribe-2',
-                                      modelOptions: { timestamps: 'word', transcribeStyle: 'verbatim' } } };
+                                      modelOptions: { timestamps: 'word', transcribeStyle: 'verbatim' } },
+                      profanityFilterMode: 'None' };   // 22/11/2026 : gros mots en clair (Microsoft masque par defaut)
         if (langue) def.locales = [langue];
         // wavBuffer = buildWavBuffer(pcm) : en-tete canonique de 44 octets, PCM 16 kHz mono 16 bits derriere.
         mots = await maiMotsAzure(Buffer.from(wavBuffer).subarray(44), def, gatewayKey, gatewayUrl, jobId, chunkIdx);
