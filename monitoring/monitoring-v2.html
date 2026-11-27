@@ -425,6 +425,10 @@
     .step-head b { color: var(--ink); }
     .step-bar { height: 8px; overflow: hidden; border-radius: 4px; background: rgba(255, 255, 255, .06); }
     .step-bar i { display: block; height: 100%; border-radius: inherit; background: #199e70; }
+    /* v2.66.0 — colonnes de nombres alignées à droite (une par période) dans une ligne .step-head */
+    .q-cols { display: flex; flex: none; gap: 4px; }
+    .q-cols span { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+    .q-tete, .q-tete b { color: var(--ink-faint); font-size: .72rem; font-weight: 750; }
     .good-note { color: var(--good); font-size: .8rem; }
 
     /* P3b2 — Appareils */
@@ -751,7 +755,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.65.0-tutos';
+    const VERSION = 'v2.66.0-depart';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -1549,7 +1553,7 @@
       const headers = { Authorization: `Bearer ${getToken(cfg)}` };
       const j = async url => { const r = await fetch(url, { signal, headers }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); };
       const pub = (url, fallback) => fetch(url, { signal }).then(r => r.json()).catch(() => fallback);
-      const [mon, stats, dev, visit, click, play, fb, src, fun, bienv, cout] = await Promise.all([
+      const [mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv, cout] = await Promise.all([
         j(`${DK_GATEWAY}/admin/monitoring?period=${DK_PERIOD}&advanced=1`),
         j(`${DK_GATEWAY}/admin/stats`),
         j(`${DK_GATEWAY}/admin/devices`),
@@ -1560,12 +1564,13 @@
         // via updateKpiDevices) disparaît. Chiffres finaux identiques, un seul rendu.
         j(`${DK_GATEWAY}/admin/playstore-stats`).catch(() => null),
         j(`${DK_GATEWAY}/admin/firebase-stats?period=7d`).catch(() => null),   // toléré (cache KV 1h, données J-1)
+        j(`${DK_GATEWAY}/admin/firebase-stats?period=28d`).catch(() => null),  // v2.66.0 : 28 j pour « Pourquoi ils partent »
         j(`${DK_GATEWAY}/admin/source-split`).catch(() => null),   // v2.45.0 : bulle / clavier / les deux (gateway v1.8.0)
         j(`${DK_GATEWAY}/admin/funnel?days=28`).catch(() => null),   // v2.46.0 : nouvel accueil de l'app v2.74.0 (gateway v1.11.0)
         j(`${DK_GATEWAY}/admin/bienvenue?days=14`).catch(() => null),   // v2.51.0 : semaine de bienvenue (gateway v1.17.0)
         j(`${DK_GATEWAY}/admin/stt-cout`).catch(() => null)   // v2.59.0 : coût RÉEL des dictées par moteur (même source que Moteurs & coûts)
       ]);
-      return { mon, stats, dev, visit, click, play, fb, src, fun, bienv, cout };
+      return { mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv, cout };
     }
 
     function dkPctChange(today, yesterday) {
@@ -1958,6 +1963,60 @@
           + (d.ombreApp.size ? ` · <span style="color:#f59e0b">${dkNum(d.ombreApp.size)} appareil(s) auraient passé avec la bienvenue (${dkNum(d.ombreN)} refus évitables)</span>` : '')
           + `</div>`; }).join('');
       return tete + lignes + `<div class="lg-row" style="opacity:.6;font-size:12px">14 jours · refus = réponse 429 « limite du jour atteinte » · évitables = mode ombre, appareil de moins de 7 jours refusé à 30 · journée UTC</div>`;
+    }
+
+    // v2.66.0 (27/11/2026) — « Pourquoi ils partent » : les 2 questions de l'app 2.79.0 (MAQUETTE-2.79-questions-2026-11).
+    // Source : /admin/firebase-stats (passerelle ≥ 1.18.4) — aggregated.events.{leave,limit}_ask_shown = question montrée,
+    // aggregated.questions_depart = [{ question: depart|limite, reponse: <cause>, count, users }] (leave_reason / limit_reason).
+    // Comptes en ÉVÉNEMENTS : « Autre raison » (notification) part tout de suite, puis la réponse précise de la carte.
+    const DK_QUESTIONS = [
+      { cle: 'depart', titre: 'Question départ', montree: 'leave_ask_shown', reponses: [
+        ['works_badly', 'Ça marchait mal'], ['setup_hard', 'Trop compliqué à installer'], ['just_testing', 'Je voulais juste tester'],
+        ['other_tool', 'J’utilise déjà autre chose'], ['no_occasion', 'Pas eu l’occasion de dicter'],
+        ['other', 'Autre raison (notification)'], ['skip', 'Ne plus demander']] },
+      { cle: 'limite', titre: 'Question limite atteinte', montree: 'limit_ask_shown', reponses: [
+        ['too_expensive', 'Trop cher pour moi'], ['enough', 'La limite du jour me suffit'],
+        ['unclear_value', 'Je ne sais pas ce qu’apporte Premium'], ['not_tried_enough', 'Pas encore assez essayé']] },
+    ];
+    // Date de mise en ligne de l'app 2.79.0 sur Play (null tant qu'elle est en examen Google).
+    const DK_APP_279 = { examen: '2026-11-27', enLigne: null };
+
+    // Chiffres d'UNE question sur UNE période : { montree, reponses, taux, par: { cause: n } }.
+    function dkQuestionChiffres(fb, q) {
+      const a = fb.aggregated, ev = a.events || {};
+      const par = {};
+      (a.questions_depart || []).filter(r => r.question === q.cle).forEach(r => { par[r.reponse] = (par[r.reponse] || 0) + (r.count || 0); });
+      const reponses = Object.values(par).reduce((s, n) => s + n, 0);
+      const montree = (ev[q.montree] && ev[q.montree].count) || 0;
+      return { montree, reponses, taux: dkPct(reponses, montree), par };
+    }
+
+    function renderDkDepart(fb7, fb28) {
+      const periodes = [['7 j', fb7], ['28 j', fb28]].filter(([, fb]) => fb && fb.aggregated && fb.aggregated.questions_depart);
+      if (!periodes.length) {
+        const err = (fb7 && fb7.errors && fb7.errors.questions_depart) || (fb28 && fb28.errors && fb28.errors.questions_depart);
+        return `<div class="no-data">${err ? `⚠ ${safeText(err)}` : '⏳ Réponses indisponibles (passerelle ≥ 1.18.4, /admin/firebase-stats)'}</div>`;
+      }
+      const ch = DK_QUESTIONS.map(q => periodes.map(([, fb]) => dkQuestionChiffres(fb, q)));
+      if (!ch.some(c => c.some(p => p.montree || p.reponses))) {
+        const quand = DK_APP_279.enLigne ? `en ligne depuis le ${isoFr(DK_APP_279.enLigne)}` : `en examen Google depuis le ${isoFr(DK_APP_279.examen)}`;
+        return `<div class="no-data">Aucune réponse encore (app 2.79 ${quand}, délai Google ~24 h)</div>`;
+      }
+      const cols = vals => `<b class="q-cols">${vals.map(v => `<span>${v}</span>`).join('')}</b>`;
+      const ligne = (lib, vals, cls = '') => `<div class="step-head${cls}"><span>${safeText(lib)}</span>${cols(vals)}</div>`;
+      const der = periodes.length - 1;   // la barre suit la période la plus longue disponible
+      const carte = (q, c) => `<div class="fb-card"><div class="chart-title">${q.titre}</div>`
+        + ligne('', periodes.map(([lib]) => lib), ' q-tete')
+        + ligne('Montrée (fois)', c.map(p => dkNum(p.montree)))
+        + ligne('Réponses', c.map(p => dkNum(p.reponses)))
+        + ligne('Taux de réponse', c.map(p => p.montree ? `${p.taux} %` : '—'))
+        + q.reponses.concat(Object.keys(c[der].par).filter(k => !q.reponses.some(([cle]) => cle === k)).map(k => [k, k]))
+          .map(([cle, lib]) => { const n = c[der].par[cle] || 0, tot = c[der].reponses;
+            return `<div class="step">${ligne(lib, c.map(p => dkNum(p.par[cle] || 0)))}`
+              + `<div class="step-bar"><i style="width:${n > 0 && tot > 0 ? Math.max(2, Math.min(100, n / tot * 100)) : 0}%"></i></div></div>`; }).join('')
+        + `</div>`;
+      return `<div class="fb-grid">${DK_QUESTIONS.map((q, i) => carte(q, ch[i])).join('')}</div>`
+        + `<div class="lg-row" style="opacity:.6;font-size:12px">${periodes.map(([lib]) => lib).join(' et ')} · nombres d’événements · barre = part des réponses sur ${periodes[der][0]} · ⚠ « Autre raison » touché puis réponse sur la carte = 2 réponses pour 1 personne · données J-1 (cache 1 h)</div>`;
     }
 
     // v2.46.0 — Usage des fonctions (événement feature_used, app v2.74.0). Source : /admin/firebase-stats
@@ -3097,7 +3156,7 @@
 
     function renderDkView(payload) {
       if (!payload || !payload.mon) return EmptyState('DictoKey', 'Aucune donnée reçue du gateway.');
-      const { mon, stats, dev, visit, click, play, fb, src, fun, bienv } = payload;
+      const { mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv } = payload;
       dkBienvCourant = bienv || null;
       const ds = dkDeviceStats(dev);
       // Devices triés par lastSeen desc (comme la prod). Les filtres/la page sont conservés entre les rendus.
@@ -3254,6 +3313,7 @@
         + `<section class="section">${Panel('dk2-activation', '🎯 Activation', renderDkPremiereDictee(fun) + `<div class="acq-sub dk-sub2">Nouvel accueil (app 2.75+) : étape par étape</div>` + renderDkAccueil(fun), true, '28 j · installation → 1ʳᵉ vraie dictée')}</section>`
         + `<section class="section">${Panel('dk2-usage', '📈 Usage', activity + `<div class="acq-sub dk-sub2">Bulle ou clavier ?</div>` + renderDkSourceSplit(src) + ((fb && fb.aggregated && fb.aggregated.usage_fonctions) ? `<div class="acq-sub dk-sub2">Fonctions utilisées</div>` + renderDkUsage(fb) : `<p class="acq-when">Fonctions utilisées : en attente — dimension GA4 « feature » à déclarer (Administration › Définitions personnalisées).</p>`), true, '7 j · actifs, dictées, bulle ou clavier')}</section>`
         + `<section class="section">${Panel('dk2-offres', '💳 Abonnements & offres', dkRenderStatuts(ds.devicesList, bienv) + `<div class="acq-sub dk-sub2">Semaine de bienvenue</div>` + renderDkBienvenue(bienv) + `<div class="acq-sub dk-sub2">Mouvements d’offre</div>` + renderDkChurn(mon.churn, fb), false, `${(sg && sg.ok) ? `${dkNum(sg.active)} abonnés Google · ` : ''}${nBienv} en semaine de bienvenue`)}</section>`
+        + `<section class="section">${Panel('dk2-depart', '🚪 Pourquoi ils partent', renderDkDepart(fb, fb28), true, '7 j · 28 j · questions de l’app 2.79')}</section>`
         + `<section class="section">${Panel('dk2-retention', '🔄 Rétention', renderDkAdvanced(mon.advanced), false, 'J1 · J7 · J30')}</section>`
         + `<section class="section">${Panel('dk2-play', '📥 Play Store', psHtml, false, playMeta)}</section>`
         + `<section class="section">${Panel('dk2-site', '🌐 Site & acquisition', siteFunnel + `<div class="acq-sub dk-sub2">Activation et sources (Firebase, J-1)</div>` + renderDkFirebase(fb), false, `clic vers Play ${rate.replace('.', ',')} %`)}</section>`
