@@ -6,6 +6,12 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.67.0-etsy — 27/11/2026 · Carte « Boutique Etsy » NamaeAtelier sur l'accueil
+
+- Section « Boutique Etsy » sous « Produits » : visites, commandes (dont via la pub), favoris, pub dépensée TTC, coût de pub par vente comparé à la marge, plafond, sources des visites, prochains points de mesure (13/12, 26/02/2027), liens Statistiques et Publicité.
+- Etsy n'a pas d'API pour nous : c'est un **relevé daté** (bilan J+30 du 25/11), injecté par le worker privé (`window.__ETSY_PRIVE`, marque hors Se7en AI). Ce fichier public ne contient aucune donnée de la boutique. Sans relevé injecté, la section n'existe pas.
+- Relevé de plus de 14 jours ⇒ bandeau « relevé à refaire ». Banc local : PC, 360 px, relevé périmé (bandeau levé), sans données (section absente), 0 erreur, 0 débordement.
+
 ## v2.64.0-liens — 17/11/2026 · Page de liens de la bio TikTok
 
 - Vue Acquisition : nouvelle carte « Page de liens (bio TikTok) » (`se7enai.com/liens`, slug `lnk`, gateway-pro) : visites, origine (`?src=tiktok`…), clics sortants par app. La page émettait ces compteurs depuis sa mise en ligne, mais le dashboard ne les lisait pas.

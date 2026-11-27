@@ -620,6 +620,23 @@
     .yt-links a { color: var(--accent); text-decoration: none; font-size: .8rem; }
     .yt-links a:hover { text-decoration: underline; }
     .yt-dec { margin-top: 4px; color: var(--ink-faint); font-size: .72rem; }
+    /* v2.67.0 — carte boutique Etsy (données du worker privé, jamais dans ce fichier public) */
+    .etsy-card { padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--etsy-color, var(--accent)); border-radius: var(--radius-sm); background: var(--surface); min-width: 0; }
+    .etsy-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 10px; }
+    .etsy-head b { color: var(--ink); font-size: .95rem; }
+    .etsy-head span { color: var(--ink-muted); font-size: .78rem; }
+    .etsy-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 10px; }
+    .etsy-kpi { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); min-width: 0; }
+    .etsy-kpi .l { color: var(--ink-muted); font-size: .72rem; }
+    .etsy-kpi .v { color: var(--ink); font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .etsy-kpi .n { color: var(--ink-faint); font-size: .7rem; overflow-wrap: anywhere; }
+    .etsy-pub { margin: 0 0 8px; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); border-left: 3px solid var(--warn); color: var(--ink-muted); font-size: .79rem; }
+    .etsy-pub.ok { border-left-color: var(--good); }
+    .etsy-pub b { color: var(--ink); }
+    .etsy-line { color: var(--ink-muted); font-size: .76rem; margin: 4px 0; overflow-wrap: anywhere; }
+    .etsy-points { margin: 6px 0 0; padding-left: 18px; color: var(--ink-muted); font-size: .76rem; }
+    .etsy-points li { margin: 2px 0; }
+    .etsy-points li.passe { color: var(--ink-faint); text-decoration: line-through; }
     @media (max-width: 640px) {
       .freshbar { flex-wrap: nowrap; align-items: center; min-height: 40px; margin-bottom: 16px; padding: 7px 12px; font-size: .8rem; }
       .freshbar .fresh-long { display: none; }
@@ -755,7 +772,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.66.0-depart';
+    const VERSION = 'v2.67.0-etsy';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -3792,6 +3809,7 @@
       return `<section class="section">${hero}</section>`
         + `<section class="section"><div class="section-head"><h2>À surveiller</h2></div><div class="alert-list">${alertList}</div></section>`
         + `<section class="section"><div class="section-head"><h2>Produits</h2><a href="#acq">Acquisition →</a></div><div class="home-table">${rows}</div></section>`
+        + (renderEtsyShop() ? `<section class="section"><div class="section-head"><h2>Boutique Etsy</h2></div>${renderEtsyShop()}</section>` : '')
         + `<section class="section"><div class="section-head"><h2>Chaînes YouTube</h2><a href="#liens">Mes apps & liens →</a></div>${renderYtChannels()}</section>`;
     }
     function renderPlaceholder(app) { const tokenHint = app.auth === 'token' ? 'Cette vue restera token-gated au branchement des données.' : 'Cette vue utilisera uniquement ses données publiques au branchement.'; return `<section class="placeholder"><div class="placeholder-inner"><span class="placeholder-icon" aria-hidden="true">◌</span><h2>${safeText(app.name)} — vue prête au branchement</h2><p>${safeText(tokenHint)} Le socle P0 ne déclenche aucune requête réseau.</p></div></section><section class="section">${Panel(`architecture-${app.key}`, 'Contrat de données préparé', `<p>Config déclarative disponible dans <code>APPS[]</code> : authentification, endpoints et sections. Le rendu métier sera ajouté dans le lot dédié.</p>`, true)}</section>`; }
@@ -3951,6 +3969,47 @@
         ? `<div class="st-planning-bar stale"><span class="fb-ic">⚠</span><span>Chiffres <b>figés au ${safeText(snap.split(' à ')[0])}</b> (${relativeTime(snapDt)}) : aucune collecte depuis, les vidéos publiées après ne sont pas mesurées ici.</span></div>`
         : '';
       return Panel('studio-perf', '📊 Performances TikTok', `${staleBar}${organicBlock}${boostedBlock}<div class="pf-foot">${foot}</div><p class="pf-note">Ce bloc couvre <b>tout le compte @se7en.ai</b> : il ne suit pas les filtres de l’agenda (le rollup n’a pas la notion de projet). Il ne couvre <b>ni @namaeatelier ni les chaînes YouTube</b> (une par application).</p>`, true);
+    }
+    // v2.67.0 (27/11/2026) — carte « Boutique Etsy » NamaeAtelier. Etsy n'a pas d'API de statistiques pour nous :
+    // les chiffres sont un RELEVÉ DATÉ fait à la main (bilan), injecté par le worker privé en window.__ETSY_PRIVE
+    // (marque hors Se7en AI : rien de ce projet dans ce fichier public). Sans relevé injecté : la section n'existe pas.
+    const ETSY_STALE_DAYS = 14;
+    function renderEtsyShop() {
+      const e = window.__ETSY_PRIVE;
+      if (!e || typeof e !== 'object' || !e.boutique) return '';
+      const nb = v => (typeof v === 'number' && isFinite(v)) ? v.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : '—';
+      const eur = v => (typeof v === 'number' && isFinite(v)) ? `${v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : '—';
+      const jm = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : '?'; };
+      const releve = e.releve ? new Date(e.releve) : null;
+      const vieux = releve && !isNaN(releve) && (Date.now() - releve.getTime()) > ETSY_STALE_DAYS * 86400000;
+      const stale = vieux
+        ? `<div class="st-planning-bar stale"><span class="fb-ic">⚠</span><span>Relevé <b>du ${safeText(jm(e.releve))}</b> (${relativeTime(releve)}) : refaire un relevé (Statistiques + Publicité Etsy) et mettre à jour le worker.</span></div>`
+        : '';
+      const k = (l, v, n) => `<div class="etsy-kpi"><div class="l">${safeText(l)}</div><div class="v">${safeText(v)}</div>${n ? `<div class="n">${safeText(n)}</div>` : ''}</div>`;
+      const p = e.pub || {};
+      const kpis = `<div class="etsy-kpis">`
+        + k('Visites', nb(e.visites), e.periode || '')
+        + k('Commandes', nb(e.commandes), e.commandesPub != null ? `dont ${nb(e.commandesPub)} via la pub` : '')
+        + k('Favoris', nb(e.favoris), e.paniers != null ? `${nb(e.paniers)} paniers abandonnés` : '')
+        + k('Pub dépensée', eur(p.depenseTTC), p.periodeDepense ? `TTC · ${p.periodeDepense}` : 'TTC')
+        + `</div>`;
+      const rentable = typeof p.coutParVente === 'number' && typeof p.marge === 'number' && p.coutParVente <= p.marge;
+      const pubLine = (p.coutParVente != null || p.plafond)
+        ? `<div class="etsy-pub${rentable ? ' ok' : ''}">${p.coutParVente != null ? `Pub : <b>≈ ${nb(p.coutParVente)} € par vente</b> pour <b>≈ ${nb(p.marge)} €</b> de marge${rentable ? ' : elle paie.' : ' : elle ne paie pas encore.'}` : ''}${p.plafond ? ` Plafond ${safeText(p.plafond)}.` : ''}${p.affichages != null ? ` ${nb(p.affichages)} affichages, ${nb(p.clics)} clics${p.periodeClics ? ` (${safeText(p.periodeClics)})` : ''}.` : ''}</div>`
+        : '';
+      const sources = e.sources ? `<div class="etsy-line">Sources des visites : ${safeText(e.sources)}</div>` : '';
+      const now = Date.now();
+      const points = Array.isArray(e.points) && e.points.length
+        ? `<ul class="etsy-points">${e.points.map(x => { const d = new Date(`${x.date}T23:59:00`); return `<li class="${d.getTime() < now ? 'passe' : ''}">🎯 <b>${safeText(jm(x.date))}</b> — ${safeText(x.quoi)}</li>`; }).join('')}</ul>`
+        : '';
+      const liens = Array.isArray(e.liens) && e.liens.length
+        ? `<span class="yt-links">${e.liens.map(l => `<a href="${safeText(l.url)}" target="_blank" rel="noopener">${safeText(l.nom)}</a>`).join('')}</span>`
+        : '';
+      return `${stale}<div class="etsy-card" style="--etsy-color:${safeText(e.couleur || '#f1641e')}">`
+        + `<div class="etsy-head"><b>${safeText(e.boutique)}</b><span>ouverte le ${safeText(jm(e.ouverte).slice(0, 5))} · relevé du ${safeText(jm(e.releve))}${e.releve && /T(\d{2}:\d{2})/.test(e.releve) ? ` à ${safeText(/T(\d{2}:\d{2})/.exec(e.releve)[1])}` : ''}</span>${liens}</div>`
+        + kpis + pubLine + sources + points
+        + (e.source ? `<div class="etsy-line" style="color:var(--ink-faint)">Source : ${safeText(e.source)}</div>` : '')
+        + `</div>`;
     }
     function renderYtChannels() {
       const fmt = iso => iso.split('-').reverse().join('/');
