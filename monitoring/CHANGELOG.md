@@ -6,6 +6,10 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.68.0-accueil — 27/11/2026 · Chaînes YouTube retirées de l'accueil
+
+- Demande de Quang : la liste était affichée deux fois. Elle reste dans « Mes apps & liens » (chaînes publiques + chaînes du worker privé).
+
 ## v2.67.0-etsy — 27/11/2026 · Carte « Boutique Etsy » NamaeAtelier sur l'accueil
 
 - Section « Boutique Etsy » sous « Produits » : visites, commandes (dont via la pub), favoris, pub dépensée TTC, coût de pub par vente comparé à la marge, plafond, sources des visites, prochains points de mesure (13/12, 26/02/2027), liens Statistiques et Publicité.
