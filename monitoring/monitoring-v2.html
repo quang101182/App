@@ -649,6 +649,14 @@
     .lien-carte b { font-size: .92rem; overflow-wrap: anywhere; }
     .lien-carte span { color: var(--ink-faint); font-size: .74rem; }
     .lien-tg { color: var(--ink-faint); font-size: .72rem; }
+    .data-table.cpt td { white-space: normal; vertical-align: top; }
+    .data-table.cpt td.cpt-cx { font-family: ui-monospace, monospace; font-size: .74rem; overflow-wrap: anywhere; }
+    .cpt-etat { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: .68rem; font-weight: 700; border: 1px solid var(--line-strong); }
+    .cpt-etat.e-actif { color: #16a34a; border-color: rgba(22,163,74,.4); }
+    .cpt-etat.e-sup { color: #dc2626; border-color: rgba(220,38,38,.4); }
+    .cpt-etat.e-verif { color: #d97706; border-color: rgba(217,119,6,.4); }
+    .cpt-etat.e-mort { color: var(--ink-faint); }
+    .cpt-v { color: var(--ink-faint); font-size: .7rem; }
     @media (max-width: 640px) { .lien-grille { grid-template-columns: 1fr 1fr; } }
     /* v2.55.0 — accueil : tableau compact des produits (remplace les grosses cartes à cumuls depuis l'origine) */
     .home-table { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
@@ -772,7 +780,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.68.0-accueil';
+    const VERSION = 'v2.69.0-comptes';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -1215,7 +1223,26 @@
       return d.groupes.map(g => groupe(g.titre, g.liens || [], g.telegram ? '<span class="lien-tg">aussi dans /apps (Telegram)</span>' : '')).join('')
         + (prive.length ? groupe('Projets hors Se7en AI', prive) : '')
         + `<section class="section"><div class="section-head"><h2>Chaînes YouTube</h2></div>${renderYtChannels()}</section>`
+        + renderComptes()
         + `<p class="acq-when">Liste tenue dans <code>${LIENS_URL}</code> (mise à jour le ${safeText(isoFr(d.version || '') || '?')}) — la même que la commande /apps du bot.</p>`;
+    }
+    // v2.69.0 (28/11/2026, demande de Quang) — « Mes comptes » : tous les comptes en ligne et leur moyen de connexion.
+    // ⛔ Ce fichier est PUBLIC : aucune donnée ici. L'inventaire vit dans le dépôt PRIVÉ se7enai-hub
+    // (dash-worker/src/comptes.js) et n'arrive qu'après Cloudflare Access, par window.__COMPTES_PRIVE.
+    function renderComptes() {
+      const src = window.__COMPTES_PRIVE;
+      if (!src || !Array.isArray(src.comptes)) return '';
+      const classe = e => /^actif/.test(e) ? 'e-actif' : /supprimer/.test(e) ? 'e-sup' : /vérifier/.test(e) ? 'e-verif' : 'e-mort';
+      const ordre = e => /^actif/.test(e) ? 0 : /supprimer/.test(e) ? 1 : /vérifier/.test(e) ? 2 : 3;
+      const plateformes = [...new Set(src.comptes.map(c => c.p))];
+      const lignes = plateformes.map(p => src.comptes.filter(c => c.p === p).sort((a, b) => ordre(a.etat) - ordre(b.etat))
+        .map((c, i) => `<tr><td>${i ? '' : `<b>${safeText(p)}</b>`}</td><td>${safeText(c.c)}</td><td>${safeText(c.projet)}</td>`
+          + `<td class="cpt-cx">${safeText(c.cx)}</td><td><span class="cpt-etat ${classe(c.etat)}">${safeText(c.etat)}</span>`
+          + `${c.note ? `<div class="cpt-v">${safeText(c.note)}</div>` : ''}</td><td class="cpt-v">${safeText(c.v)}</td></tr>`).join('')).join('');
+      const n = k => src.comptes.filter(c => classe(c.etat) === k).length;
+      return `<section class="section"><div class="section-head"><h2>Mes comptes</h2><span class="lien-tg">${src.comptes.length} comptes · ${n('e-actif')} actifs · ${n('e-sup')} à supprimer · ${n('e-verif')} à vérifier · inventaire du ${safeText(isoFr(src.maj || '') || '?')}</span></div>`
+        + `<div class="table-wrap"><table class="data-table cpt"><thead><tr><th>Plateforme</th><th>Compte</th><th>Projet</th><th>Connexion</th><th>État</th><th>Vérifié</th></tr></thead><tbody>${lignes}</tbody></table></div>`
+        + `<p class="acq-when">Source privée : <code>se7enai-hub/dash-worker/src/comptes.js</code>. « en ligne » = relu sur la plateforme ; « mémoire » = d'après nos notes, à relire.</p></section>`;
     }
     async function fetchApp(cfg, signal) {
       if (cfg.key === 'liens') return fetchLiens(signal);

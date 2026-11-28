@@ -6,6 +6,16 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.69.0-comptes — 28/11/2026 · « Mes comptes » dans « Mes apps & liens »
+
+- Demande de Quang : inventaire de TOUS les comptes en ligne (TikTok, YouTube, Meta, boutiques, stores, outils) avec
+  leur moyen de connexion, affiché sur le tableau de bord.
+- ⛔ Aucune donnée dans ce dépôt PUBLIC : l'inventaire vit dans `se7enai-hub/dash-worker/src/comptes.js` (privé),
+  injecté par le worker `se7enai-dash` après Cloudflare Access (`window.__COMPTES_PRIVE`). Sans le worker, la section
+  ne s'affiche pas. ⇒ ici, un `git push` ne suffit pas : mettre à jour `comptes.js` puis `wrangler deploy`.
+- Colonne « Vérifié » : « en ligne JJ/MM » (relu sur la plateforme) ou « mémoire » (d'après nos notes, à relire).
+- `data/liens.json` : le TikTok de Moonwick devient `@moonwickgame` (compte du jeu créé le 28/11) au lieu de @se7en.ai.
+
 ## v2.68.0-accueil — 27/11/2026 · Chaînes YouTube retirées de l'accueil
 
 - Demande de Quang : la liste était affichée deux fois. Elle reste dans « Mes apps & liens » (chaînes publiques + chaînes du worker privé).
