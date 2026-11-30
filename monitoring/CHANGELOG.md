@@ -6,6 +6,16 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.70.0-comptes — 30/11/2026 · Le bandeau ne ment plus sur l'âge des données
+
+- Constat de Quang : « actualisé il y a 1 min » affiché au-dessus de chiffres DictoKey vieux de 3 jours.
+- Cause : l'accueil recharge chaque produit, mais AVALAIT l'échec d'un produit (`catch` vide) et le bandeau portait
+  l'heure de l'accueil. Lenteur de la passerelle : connue depuis le 03/11, aucun changement récent en cause.
+- Accueil : le bandeau prend la date de la donnée la PLUS ANCIENNE et nomme les produits en retard (échec ou > 1 h).
+- Toute actualisation : compteur de secondes ; coupure à 90 s annoncée « mise à jour échouée (passerelle trop lente) ».
+- Aucun appel réseau en plus. Banc Playwright mobile : accueil avec DictoKey en panne (v2.69.1 « Frais », v2.70.0
+  « Périmé · ⚠ pas à jour : DictoKey (il y a 3 j) »), passerelle à 8 s (compteur), passerelle muette (message à 90 s).
+
 ## v2.69.2-comptes — 30/11/2026 · « Actualiser » n'annule plus l'actualisation en cours
 
 - Constat de Quang (smartphone) : l'onglet DictoKey restait sur des données vieilles de 3 jours, impossible à actualiser.

@@ -780,7 +780,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.69.2-comptes';
+    const VERSION = 'v2.70.0-comptes';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -1149,6 +1149,9 @@
     // sur le github.io public, sans jeton, rien n'est appelé et l'accueil affiche « — ».
     // Un produit en échec garde son cache précédent (l'accueil ne vide jamais une tuile sur une panne passagère).
     const HOME_PRODUCTS = ['dk', 'swp', 'sv', 'dkpc'];
+    // v2.70.0 (30/11/2026) : l'accueil affichait « actualisé il y a 1 min » au-dessus de chiffres DictoKey vieux de
+    // 3 jours (Quang, smartphone) : l'échec du produit était avalé et le bandeau portait l'heure de l'ACCUEIL.
+    const echecAccueil = new Map();
     async function fetchHome(signal) {
       const acqP = fetchAcq(signal);
       const prods = HOME_PRODUCTS.map(async key => {
@@ -1157,7 +1160,11 @@
         try {
           const d = await fetchApp(cfg, signal);
           state.cache.set(key, d); state.loadedAt.set(key, new Date()); state.error.delete(key); persistCache(key, d);
-        } catch (e) { if (e && e.name === 'AbortError') throw e; }
+          echecAccueil.delete(key);
+        } catch (e) {
+          if (e && e.name === 'AbortError') throw e;
+          echecAccueil.set(key, (e && e.message) || String(e));   // v2.70.0 : avant, avalé en silence
+        }
       });
       const acq = await acqP;
       await Promise.all(prods);
@@ -1314,11 +1321,22 @@
     // La couleur ne porte JAMAIS l'info seule : le mot (Frais/Vieillit/Périmé) la dit toujours.
     // Au-delà de 6 h le bandeau se teinte (orange), au-delà de 24 h il passe en rouge — comme le « stale » de la prod.
     function FreshBar(app) {
-      const at = state.loadedAt.get(app.key) || new Date();
+      let at = state.loadedAt.get(app.key) || new Date();
+      let retard = '';
+      if (app.key === 'home') {
+        const enRetard = [];
+        HOME_PRODUCTS.forEach(k => {
+          const cfgP = getApp(k), t = state.loadedAt.get(k);
+          if (cfgP.auth === 'token' && !getToken(cfgP)) return;
+          if (t && t < at) at = t;
+          if (echecAccueil.has(k) || (t && Date.now() - t.getTime() > 3600000)) enRetard.push(`${cfgP.name} (${t ? relativeTime(t) : 'jamais chargé'})`);
+        });
+        if (enRetard.length) retard = ` · <strong class="fresh-echec">⚠ pas à jour : ${safeText(enRetard.join(', '))}</strong>`;
+      }
       const [label, color] = freshState(at);
       const age = Date.now() - at.getTime();
       const tone = age > 86400000 ? 'perime' : age > 21600000 ? 'vieillit' : 'frais';
-      return `<button class="freshbar" type="button" data-refresh="${app.key}" data-fresh="${tone}" style="--fresh-color:${color}" title="Actualiser cette vue"><span class="fresh-dot" aria-hidden="true"></span><span><strong>${label}</strong><span class="fresh-long"> · ${app.key === 'st' ? 'lues en direct' : 'données ' + (app.auth === 'token' ? 'protégées' : app.key === 'home' ? (HOME_PRODUCTS.some(k => getToken(getApp(k))) ? 'protégées et publiques' : 'publiques seulement') : 'publiques')} · actualisées le <strong>${formatDate(at)}</strong></span> (${relativeTime(at)})${echecAuto.has(app.key) ? ' · <strong class="fresh-echec">⚠ mise à jour échouée</strong>' : ''}${autoActif() && !SANS_AUTO.has(app.key) ? '<span class="fresh-long"> · auto</span>' : ''}</span><span class="fresh-action">${state.controller && state.controllerKey === app.key ? '↻ actualisation…' : '↻ Actualiser'}</span></button>`;
+      return `<button class="freshbar" type="button" data-refresh="${app.key}" data-fresh="${tone}" style="--fresh-color:${color}" title="Actualiser cette vue"><span class="fresh-dot" aria-hidden="true"></span><span><strong>${label}</strong><span class="fresh-long"> · ${app.key === 'st' ? 'lues en direct' : 'données ' + (app.auth === 'token' ? 'protégées' : app.key === 'home' ? (HOME_PRODUCTS.some(k => getToken(getApp(k))) ? 'protégées et publiques' : 'publiques seulement') : 'publiques')} · actualisées le <strong>${formatDate(at)}</strong></span> (${relativeTime(at)})${echecAuto.has(app.key) ? ` · <strong class="fresh-echec">⚠ mise à jour échouée${/trop lente/.test(echecAuto.get(app.key)) ? ' (passerelle trop lente)' : ''}</strong>` : ''}${retard}${autoActif() && !SANS_AUTO.has(app.key) ? '<span class="fresh-long"> · auto</span>' : ''}</span><span class="fresh-action">${state.controller && state.controllerKey === app.key ? '↻ actualisation…' : '↻ Actualiser'}</span></button>`;
     }
 
     // === P1 — Acquisition (parité stricte avec index.html v1.23.0, formules identiques) ===
@@ -4200,6 +4218,7 @@
       if (dkExpanded.size || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return;
       refresh(key, { silencieux: true });
     }
+    const ATTENTE_MAX_MS = 90000;
     async function refresh(key, opts = {}) {
       const cfg = getApp(key);
       if (cfg.auth === 'token' && !getToken(cfg)) { renderApp(cfg, {}); return; }   // pas de token → pas de 401 inutile
@@ -4220,22 +4239,31 @@
       } else renderLoading(cfg);
       const ctl = new AbortController();
       state.controller = ctl; state.controllerKey = cfg.key;
+      // v2.70.0 : on VOIT que ça dure (compteur), et au-delà de 90 s on coupe en le disant.
+      const t0 = Date.now(); let tropLong = false;
+      const minuteur = setInterval(() => {
+        const a = document.querySelector('.freshbar .fresh-action');
+        if (a && state.controller === ctl && state.activeKey === cfg.key) a.textContent = `↻ actualisation… ${Math.round((Date.now() - t0) / 1000)} s`;
+      }, 1000);
+      const coupure = setTimeout(() => { tropLong = true; ctl.abort(); }, ATTENTE_MAX_MS);
       try {
         const data = await fetchApp(cfg, ctl.signal);
         state.cache.set(cfg.key, data); state.loadedAt.set(cfg.key, new Date()); state.error.delete(cfg.key); echecAuto.delete(cfg.key);
         persistCache(cfg.key, data);   // v2.58.0 : l'accueil aussi (ouverture instantanée, puis mise à jour)
       }
       catch (error) {
+        if (tropLong) error = new Error(`passerelle trop lente (aucune réponse en ${ATTENTE_MAX_MS / 1000} s)`);
         if (error.name !== 'AbortError') {
           if (silencieux) echecAuto.set(cfg.key, error.message || String(error));   // on garde les chiffres affichés
           else state.error.set(cfg.key, error.message || String(error));
         }
       }
       finally {
+        clearInterval(minuteur); clearTimeout(coupure);
         if (state.controller === ctl) { state.controller = null; state.controllerKey = null; }
         // v2.58.0 : ne redessiner QUE la page encore affichée (avant, un chargement lent pouvait venir s'afficher
         // par-dessus la page où l'on venait d'aller).
-        if (!ctl.signal.aborted && state.activeKey === cfg.key) renderApp(cfg, state.cache.get(cfg.key) || {});
+        if ((tropLong || !ctl.signal.aborted) && state.activeKey === cfg.key) renderApp(cfg, state.cache.get(cfg.key) || {});
       }
     }
     function route(key, forceRefresh = false) {
