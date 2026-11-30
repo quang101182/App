@@ -780,7 +780,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.69.1-comptes';
+    const VERSION = 'v2.69.2-comptes';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -1318,7 +1318,7 @@
       const [label, color] = freshState(at);
       const age = Date.now() - at.getTime();
       const tone = age > 86400000 ? 'perime' : age > 21600000 ? 'vieillit' : 'frais';
-      return `<button class="freshbar" type="button" data-refresh="${app.key}" data-fresh="${tone}" style="--fresh-color:${color}" title="Actualiser cette vue"><span class="fresh-dot" aria-hidden="true"></span><span><strong>${label}</strong><span class="fresh-long"> · ${app.key === 'st' ? 'lues en direct' : 'données ' + (app.auth === 'token' ? 'protégées' : app.key === 'home' ? (HOME_PRODUCTS.some(k => getToken(getApp(k))) ? 'protégées et publiques' : 'publiques seulement') : 'publiques')} · actualisées le <strong>${formatDate(at)}</strong></span> (${relativeTime(at)})${echecAuto.has(app.key) ? ' · <strong class="fresh-echec">⚠ mise à jour échouée</strong>' : ''}${autoActif() && !SANS_AUTO.has(app.key) ? '<span class="fresh-long"> · auto</span>' : ''}</span><span class="fresh-action">↻ Actualiser</span></button>`;
+      return `<button class="freshbar" type="button" data-refresh="${app.key}" data-fresh="${tone}" style="--fresh-color:${color}" title="Actualiser cette vue"><span class="fresh-dot" aria-hidden="true"></span><span><strong>${label}</strong><span class="fresh-long"> · ${app.key === 'st' ? 'lues en direct' : 'données ' + (app.auth === 'token' ? 'protégées' : app.key === 'home' ? (HOME_PRODUCTS.some(k => getToken(getApp(k))) ? 'protégées et publiques' : 'publiques seulement') : 'publiques')} · actualisées le <strong>${formatDate(at)}</strong></span> (${relativeTime(at)})${echecAuto.has(app.key) ? ' · <strong class="fresh-echec">⚠ mise à jour échouée</strong>' : ''}${autoActif() && !SANS_AUTO.has(app.key) ? '<span class="fresh-long"> · auto</span>' : ''}</span><span class="fresh-action">${state.controller && state.controllerKey === app.key ? '↻ actualisation…' : '↻ Actualiser'}</span></button>`;
     }
 
     // === P1 — Acquisition (parité stricte avec index.html v1.23.0, formules identiques) ===
@@ -4203,6 +4203,15 @@
     async function refresh(key, opts = {}) {
       const cfg = getApp(key);
       if (cfg.auth === 'token' && !getToken(cfg)) { renderApp(cfg, {}); return; }   // pas de token → pas de 401 inutile
+      // v2.69.2 (30/11/2026) : un appui sur « Actualiser » PENDANT une actualisation de la même page ne l'annule
+      // plus. Avant, il l'abandonnait et repartait de zéro, et le bandeau revenait à « Périmé · Actualiser » : quand
+      // la passerelle est lente à froid (29 à plus de 60 s mesurés), chaque nouvel appui relançait l'attente et la page
+      // restait sur le cache de 3 jours (constaté par Quang sur son téléphone).
+      if (state.controller && state.controllerKey === cfg.key) {
+        const act = document.querySelector('.freshbar .fresh-action');
+        if (act) act.textContent = '↻ actualisation…';
+        return;
+      }
       if (state.controller) state.controller.abort();
       const silencieux = !!opts.silencieux && state.cache.has(cfg.key);
       if (silencieux) {
@@ -4210,7 +4219,7 @@
         if (act) act.textContent = '↻ actualisation…';
       } else renderLoading(cfg);
       const ctl = new AbortController();
-      state.controller = ctl;
+      state.controller = ctl; state.controllerKey = cfg.key;
       try {
         const data = await fetchApp(cfg, ctl.signal);
         state.cache.set(cfg.key, data); state.loadedAt.set(cfg.key, new Date()); state.error.delete(cfg.key); echecAuto.delete(cfg.key);
@@ -4223,10 +4232,10 @@
         }
       }
       finally {
-        if (state.controller === ctl) state.controller = null;
+        if (state.controller === ctl) { state.controller = null; state.controllerKey = null; }
         // v2.58.0 : ne redessiner QUE la page encore affichée (avant, un chargement lent pouvait venir s'afficher
         // par-dessus la page où l'on venait d'aller).
-        if (state.activeKey === cfg.key) renderApp(cfg, state.cache.get(cfg.key) || {});
+        if (!ctl.signal.aborted && state.activeKey === cfg.key) renderApp(cfg, state.cache.get(cfg.key) || {});
       }
     }
     function route(key, forceRefresh = false) {

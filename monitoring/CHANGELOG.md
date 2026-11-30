@@ -6,6 +6,17 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.69.2-comptes — 30/11/2026 · « Actualiser » n'annule plus l'actualisation en cours
+
+- Constat de Quang (smartphone) : l'onglet DictoKey restait sur des données vieilles de 3 jours, impossible à actualiser.
+  Données serveur fraîches (dernier appareil vu à 17:34 le 30/11).
+- Cause : un appui pendant la mise à jour automatique ANNULAIT la requête, la relançait de zéro, et le bandeau revenait
+  à « Périmé · Actualiser ». `/admin/monitoring?advanced=1` met 29 à plus de 60 s à froid (mesuré le 30/11) ⇒ chaque
+  appui relançait l'attente.
+- Correctif : un appui pendant une actualisation de la même page est ignoré ; le bandeau garde « actualisation… »
+  jusqu'à la fin ; une requête annulée ne redessine plus la page. Banc Playwright (mobile, passerelle ralentie de 8 s,
+  3 appuis) : v2.69.1 frais 9 s après le DERNIER appui, v2.69.2 frais 9 s après le premier.
+
 ## v2.69.0-comptes — 28/11/2026 · « Mes comptes » dans « Mes apps & liens »
 
 - Demande de Quang : inventaire de TOUS les comptes en ligne (TikTok, YouTube, Meta, boutiques, stores, outils) avec
