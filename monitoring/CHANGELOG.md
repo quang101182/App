@@ -6,6 +6,9 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.72.0 — 01/12/2026
+- DictoKey › Usage › « Fonctions utilisées » : libellés français des événements de l'app 2.81 (appui long de la bulle en mains libres : langue 2 / 3e langue, mode choisi, 3e langue réglée ou retirée, bulle d'essai des réglages). Aucun appel réseau en plus.
+
 ## v2.71.0 — 01/12/2026
 - DictoKey › « Pourquoi ils partent » : bandeau de lecture pour l'app 2.80 (question départ le jour même, question limite au clavier et dans la bulle ; 6 événements de test du 01/12 inclus). `DK_APP_280.enLigne` à remplir à l'approbation Google. Banc `test_dk_tab.py` : 26/26 (version attendue mise à jour).
 
