@@ -8,7 +8,7 @@
 import base64, json, os, pathlib, subprocess, sys, time, urllib.request
 import websocket
 
-ATTENDU_VERSION = "v2.66.0"
+ATTENDU_VERSION = "v2.71.0-comptes"
 PAGE = pathlib.Path("D:/Download/02-Apps-Web/Repo-github/App/monitoring/monitoring-v2.html")
 PORT = 9243
 PROFIL = pathlib.Path(os.environ["TEMP"]) / "EdgeAuto-dktab"

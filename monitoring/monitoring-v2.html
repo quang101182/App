@@ -780,7 +780,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.70.0-comptes';
+    const VERSION = 'v2.71.0-comptes';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -2043,6 +2043,9 @@
     // Date de mise en ligne de l'app 2.79.0 sur Play (null tant qu'elle est en examen Google).
     // v2.69.1 (29/11/2026) : 2.79.0 en production depuis le 27/11 10:24 (constat Quang, dictokey.md) ; le texte disait encore « en examen ».
     const DK_APP_279 = { examen: '2026-11-27', enLigne: '2026-11-27' };
+    // v2.71.0 (01/12/2026) — app 2.80.0 : même événements, RÈGLE changée (question départ le jour même au lieu du
+    // lendemain ; question limite enfin montrée au clavier et dans la bulle). Remplir `enLigne` à l'approbation Google.
+    const DK_APP_280 = { examen: '2026-12-01', enLigne: null };
 
     // Chiffres d'UNE question sur UNE période : { montree, reponses, taux, par: { cause: n } }.
     function dkQuestionChiffres(fb, q) {
@@ -2054,6 +2057,14 @@
       return { montree, reponses, taux: dkPct(reponses, montree), par };
     }
 
+    // Bandeau de lecture : avant la mise en ligne de la 2.80, les chiffres sont ceux de la règle 2.79 ; ensuite, ils mélangent
+    // les deux règles tant que la période couvre la date de bascule.
+    function dkNote280() {
+      const etat = DK_APP_280.enLigne ? `en ligne depuis le ${isoFr(DK_APP_280.enLigne)}` : `en examen Google depuis le ${isoFr(DK_APP_280.examen)}`;
+      return `<div class="dk-note280" style="opacity:.75;font-size:12px;margin:4px 0 10px">ℹ App 2.80 ${etat} : question départ posée le jour même (avant : le lendemain), question limite au clavier et dans la bulle. `
+        + `${DK_APP_280.enLigne ? 'Une période qui couvre cette date mélange les deux règles.' : 'Les chiffres affichés suivent encore la règle 2.79.'} ⚠ 6 événements de test du 01/12 (Samsung) inclus.</div>`;
+    }
+
     function renderDkDepart(fb7, fb28) {
       const periodes = [['7 j', fb7], ['28 j', fb28]].filter(([, fb]) => fb && fb.aggregated && fb.aggregated.questions_depart);
       if (!periodes.length) {
@@ -2063,7 +2074,7 @@
       const ch = DK_QUESTIONS.map(q => periodes.map(([, fb]) => dkQuestionChiffres(fb, q)));
       if (!ch.some(c => c.some(p => p.montree || p.reponses))) {
         const quand = DK_APP_279.enLigne ? `en ligne depuis le ${isoFr(DK_APP_279.enLigne)}` : `en examen Google depuis le ${isoFr(DK_APP_279.examen)}`;
-        return `<div class="no-data">Aucune réponse encore (app 2.79 ${quand}, délai Google ~24 h)</div>`;
+        return `<div class="no-data">Aucune réponse encore (app 2.79 ${quand}, délai Google ~24 h)</div>` + dkNote280();
       }
       const cols = vals => `<b class="q-cols">${vals.map(v => `<span>${v}</span>`).join('')}</b>`;
       const ligne = (lib, vals, cls = '') => `<div class="step-head${cls}"><span>${safeText(lib)}</span>${cols(vals)}</div>`;
@@ -2078,7 +2089,7 @@
             return `<div class="step">${ligne(lib, c.map(p => dkNum(p.par[cle] || 0)))}`
               + `<div class="step-bar"><i style="width:${n > 0 && tot > 0 ? Math.max(2, Math.min(100, n / tot * 100)) : 0}%"></i></div></div>`; }).join('')
         + `</div>`;
-      return `<div class="fb-grid">${DK_QUESTIONS.map((q, i) => carte(q, ch[i])).join('')}</div>`
+      return dkNote280() + `<div class="fb-grid">${DK_QUESTIONS.map((q, i) => carte(q, ch[i])).join('')}</div>`
         + `<div class="lg-row" style="opacity:.6;font-size:12px">${periodes.map(([lib]) => lib).join(' et ')} · nombres d’événements · barre = part des réponses sur ${periodes[der][0]} · ⚠ « Autre raison » touché puis réponse sur la carte = 2 réponses pour 1 personne · données J-1 (cache 1 h)</div>`;
     }
 
@@ -3376,7 +3387,7 @@
         + `<section class="section">${Panel('dk2-activation', '🎯 Activation', renderDkPremiereDictee(fun) + `<div class="acq-sub dk-sub2">Nouvel accueil (app 2.75+) : étape par étape</div>` + renderDkAccueil(fun), true, '28 j · installation → 1ʳᵉ vraie dictée')}</section>`
         + `<section class="section">${Panel('dk2-usage', '📈 Usage', activity + `<div class="acq-sub dk-sub2">Bulle ou clavier ?</div>` + renderDkSourceSplit(src) + ((fb && fb.aggregated && fb.aggregated.usage_fonctions) ? `<div class="acq-sub dk-sub2">Fonctions utilisées</div>` + renderDkUsage(fb) : `<p class="acq-when">Fonctions utilisées : en attente — dimension GA4 « feature » à déclarer (Administration › Définitions personnalisées).</p>`), true, '7 j · actifs, dictées, bulle ou clavier')}</section>`
         + `<section class="section">${Panel('dk2-offres', '💳 Abonnements & offres', dkRenderStatuts(ds.devicesList, bienv) + `<div class="acq-sub dk-sub2">Semaine de bienvenue</div>` + renderDkBienvenue(bienv) + `<div class="acq-sub dk-sub2">Mouvements d’offre</div>` + renderDkChurn(mon.churn, fb), false, `${(sg && sg.ok) ? `${dkNum(sg.active)} abonnés Google · ` : ''}${nBienv} en semaine de bienvenue`)}</section>`
-        + `<section class="section">${Panel('dk2-depart', '🚪 Pourquoi ils partent', renderDkDepart(fb, fb28), true, '7 j · 28 j · questions de l’app 2.79')}</section>`
+        + `<section class="section">${Panel('dk2-depart', '🚪 Pourquoi ils partent', renderDkDepart(fb, fb28), true, '7 j · 28 j · questions de l’app 2.79 / 2.80')}</section>`
         + `<section class="section">${Panel('dk2-retention', '🔄 Rétention', renderDkAdvanced(mon.advanced), false, 'J1 · J7 · J30')}</section>`
         + `<section class="section">${Panel('dk2-play', '📥 Play Store', psHtml, false, playMeta)}</section>`
         + `<section class="section">${Panel('dk2-site', '🌐 Site & acquisition', siteFunnel + `<div class="acq-sub dk-sub2">Activation et sources (Firebase, J-1)</div>` + renderDkFirebase(fb), false, `clic vers Play ${rate.replace('.', ',')} %`)}</section>`

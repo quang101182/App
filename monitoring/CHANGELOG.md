@@ -6,6 +6,9 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.71.0 — 01/12/2026
+- DictoKey › « Pourquoi ils partent » : bandeau de lecture pour l'app 2.80 (question départ le jour même, question limite au clavier et dans la bulle ; 6 événements de test du 01/12 inclus). `DK_APP_280.enLigne` à remplir à l'approbation Google. Banc `test_dk_tab.py` : 26/26 (version attendue mise à jour).
+
 ## v2.70.0-comptes — 30/11/2026 · Le bandeau ne ment plus sur l'âge des données
 
 - Constat de Quang : « actualisé il y a 1 min » affiché au-dessus de chiffres DictoKey vieux de 3 jours.
