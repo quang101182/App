@@ -780,7 +780,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.72.0-comptes';
+    const VERSION = 'v2.73.0-comptes';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -2065,6 +2065,33 @@
         + `${DK_APP_280.enLigne ? 'Une période qui couvre cette date mélange les deux règles.' : 'Les chiffres affichés suivent encore la règle 2.79.'} ⚠ 6 événements de test du 01/12 (Samsung) inclus.</div>`;
     }
 
+    // v2.73.0 (04/12/2026) — « Qui a répondu » : détail brut de chaque question montrée et de chaque réponse, sur 28 j
+    // (source aggregated.questions_depart_detail, passerelle ≥ 1.18.6 : date, version de l'app, pays, modèle, Android).
+    // But : croiser avec le registre des appareils pour remonter à une famille de causes. L'app n'envoie aucun
+    // identifiant : ce tableau ne désigne un appareil que par la combinaison date × pays × modèle × version.
+    const DK_LIBELLES = {}; DK_QUESTIONS.forEach(q => q.reponses.forEach(([cle, lib]) => { DK_LIBELLES[cle] = lib; }));
+    function dkDateFr(ga4) { return /^\d{8}$/.test(ga4 || '') ? `${ga4.slice(6, 8)}/${ga4.slice(4, 6)}` : safeText(ga4); }
+    function renderDkDetail(fb28) {
+      const a = fb28 && fb28.aggregated;
+      if (!a) return '';
+      const err = fb28.errors && fb28.errors.questions_depart_detail;
+      if (err) return `<div class="no-data">⚠ Détail par appareil indisponible : ${safeText(err)}</div>`;
+      const lignes = a.questions_depart_detail;
+      if (!Array.isArray(lignes)) return `<div class="no-data">⏳ Détail par appareil pas encore disponible (cache de la passerelle, 1 h au plus)</div>`;
+      if (!lignes.length) return '';
+      const row = l => {
+        const repondu = /_reason$/.test(l.evenement);
+        const quoi = l.question === 'limite' ? 'Question limite atteinte' : 'Question départ';
+        const libelle = repondu ? (DK_LIBELLES[l.reponse] || l.reponse) : 'question montrée';
+        return `<div class="step-head" style="margin-top:8px"><span>${dkDateFr(l.date)} · ${quoi} · ${repondu ? `<b>${safeText(libelle)}</b>` : safeText(libelle)}</span>`
+          + `<b>${dkNum(l.count)}</b></div>`
+          + `<div style="opacity:.75;font-size:12px;margin:0 0 4px">App ${safeText(l.version)} · ${safeText(l.pays)} · ${safeText(l.modele)} · Android ${safeText(l.android)}</div>`;
+      };
+      return `<div class="fb-card" style="margin-top:14px" data-role="dk-detail"><div class="chart-title">Qui a répondu</div>`
+        + lignes.map(row).join('')
+        + `<div class="lg-row" style="opacity:.6;font-size:12px">28 j · une ligne par question montrée ou réponse · anonyme : un appareil se reconnaît à sa date, son pays et son modèle</div></div>`;
+    }
+
     function renderDkDepart(fb7, fb28) {
       const periodes = [['7 j', fb7], ['28 j', fb28]].filter(([, fb]) => fb && fb.aggregated && fb.aggregated.questions_depart);
       if (!periodes.length) {
@@ -2074,7 +2101,7 @@
       const ch = DK_QUESTIONS.map(q => periodes.map(([, fb]) => dkQuestionChiffres(fb, q)));
       if (!ch.some(c => c.some(p => p.montree || p.reponses))) {
         const quand = DK_APP_279.enLigne ? `en ligne depuis le ${isoFr(DK_APP_279.enLigne)}` : `en examen Google depuis le ${isoFr(DK_APP_279.examen)}`;
-        return `<div class="no-data">Aucune réponse encore (app 2.79 ${quand}, délai Google ~24 h)</div>` + dkNote280();
+        return `<div class="no-data">Aucune réponse encore (app 2.79 ${quand}, délai Google ~24 h)</div>` + dkNote280() + renderDkDetail(fb28);
       }
       const cols = vals => `<b class="q-cols">${vals.map(v => `<span>${v}</span>`).join('')}</b>`;
       const ligne = (lib, vals, cls = '') => `<div class="step-head${cls}"><span>${safeText(lib)}</span>${cols(vals)}</div>`;
@@ -2090,7 +2117,8 @@
               + `<div class="step-bar"><i style="width:${n > 0 && tot > 0 ? Math.max(2, Math.min(100, n / tot * 100)) : 0}%"></i></div></div>`; }).join('')
         + `</div>`;
       return dkNote280() + `<div class="fb-grid">${DK_QUESTIONS.map((q, i) => carte(q, ch[i])).join('')}</div>`
-        + `<div class="lg-row" style="opacity:.6;font-size:12px">${periodes.map(([lib]) => lib).join(' et ')} · nombres d’événements · barre = part des réponses sur ${periodes[der][0]} · ⚠ « Autre raison » touché puis réponse sur la carte = 2 réponses pour 1 personne · données J-1 (cache 1 h)</div>`;
+        + `<div class="lg-row" style="opacity:.6;font-size:12px">${periodes.map(([lib]) => lib).join(' et ')} · nombres d’événements · barre = part des réponses sur ${periodes[der][0]} · ⚠ « Autre raison » touché puis réponse sur la carte = 2 réponses pour 1 personne · données J-1 (cache 1 h)</div>`
+        + renderDkDetail(fb28);
     }
 
     // v2.46.0 — Usage des fonctions (événement feature_used, app v2.74.0). Source : /admin/firebase-stats

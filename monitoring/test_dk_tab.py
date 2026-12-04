@@ -8,7 +8,7 @@
 import base64, json, os, pathlib, subprocess, sys, time, urllib.request
 import websocket
 
-ATTENDU_VERSION = "v2.71.0-comptes"
+ATTENDU_VERSION = "v2.73.0-comptes"
 PAGE = pathlib.Path("D:/Download/02-Apps-Web/Repo-github/App/monitoring/monitoring-v2.html")
 PORT = 9243
 PROFIL = pathlib.Path(os.environ["TEMP"]) / "EdgeAuto-dktab"
@@ -65,7 +65,7 @@ def capture(nom, largeur):
     p.write_bytes(base64.b64decode(shot["data"])); print(f"  (capture) {p}")
 
 # Lignes de chaque carte de « Pourquoi ils partent » : [{titre, lignes: [[libelle, [colonnes]]], barres: {libelle: largeur}}]
-LIRE_DEPART = """(() => [...document.querySelectorAll('#dk2-depart .fb-card')].map(c => ({
+LIRE_DEPART = """(() => [...document.querySelectorAll('#dk2-depart .fb-grid > .fb-card')].map(c => ({
   titre: c.querySelector('.chart-title').textContent,
   lignes: [...c.querySelectorAll('.step-head')].map(h => [h.firstElementChild.textContent, [...h.querySelectorAll('.q-cols span')].map(s => s.textContent)]),
   barres: Object.fromEntries([...c.querySelectorAll('.step')].map(s => [s.querySelector('.step-head span').textContent, s.querySelector('.step-bar i').style.width]))
@@ -110,12 +110,20 @@ try:
     dep = ev("document.querySelector('#dk2-depart')?.textContent || ''") or ""
     t("carte « 🚪 Pourquoi ils partent » presente", "🚪 Pourquoi ils partent" in dep, dep[:200])
     print("  (info)", dep[:300].replace("\n", " "))
-    fb = {p: gw(f"/admin/firebase-stats?period={p}") for p in ("7d", "28d")}
+    # refresh=1 : sans lui, le cache KV (1 h) d'une passerelle anterieure rendrait un JSON sans le detail (v1.18.5)
+    fb = {p: gw(f"/admin/firebase-stats?period={p}&refresh=1") for p in ("7d", "28d")}
     def total(f):
         a = f.get("aggregated") or {}; e = a.get("events") or {}
         return sum(r.get("count", 0) for r in a.get("questions_depart") or []) + sum((e.get(k) or {}).get("count", 0) for k in ("leave_ask_shown", "limit_ask_shown"))
     t("la passerelle rend questions_depart sur 7 j et 28 j", all(isinstance((f.get("aggregated") or {}).get("questions_depart"), list) for f in fb.values()),
       {p: (f.get("errors") or {}).get("questions_depart") for p, f in fb.items()})
+    # v2.73.0 : « Qui a répondu » rendu avec la réponse BRUTE de la passerelle (pas le cache local du tableau de bord)
+    det = (fb["28d"].get("aggregated") or {}).get("questions_depart_detail")
+    ev("""(() => { const s = document.getElementById('dk2-depart'); s.dataset.open = 'true';
+      document.getElementById('dk2-depart-content').innerHTML = renderDkDepart(%s, %s); return 1; })()""" % (json.dumps(fb["7d"]), json.dumps(fb["28d"])))
+    n_dom = ev("document.querySelectorAll('#dk2-depart [data-role^=dk-detail] .step-head').length")
+    t("vraies donnees : « Qui a répondu » = le detail de la passerelle (28 j), ligne pour ligne",
+      isinstance(det, list) and n_dom == len(det), {"passerelle": len(det) if isinstance(det, list) else det, "dom": n_dom})
     if all(total(f) == 0 for f in fb.values()):
         t("passerelle vide -> etat vide explicite", "Aucune réponse encore (app 2.79" in dep and "délai Google ~24 h" in dep, dep[:300])
         t("etat vide = une ligne grisee, pas de carte", ev("document.querySelectorAll('#dk2-depart .fb-card').length === 0 && !!document.querySelector('#dk2-depart .no-data')") is True)
@@ -156,6 +164,57 @@ try:
     t("note « Autre raison » = 2 reponses pour 1 personne", "« Autre raison » touché puis réponse sur la carte = 2 réponses pour 1 personne" in note, note)
     t("jeton absent du DOM", admin not in (ev("document.documentElement.outerHTML") or ""))
     capture("depart-simule-1280", 1280)
+
+    print("\n=== Qui a repondu (v2.73.0) : detail par appareil ===")
+    LIRE_DETAIL = """(() => { const c = document.querySelector('#dk2-depart [data-role="dk-detail"]'); return c ? {
+      titre: c.querySelector('.chart-title').textContent,
+      lignes: [...c.querySelectorAll('.step-head')].map(h => [h.firstElementChild.textContent, h.lastElementChild.textContent]),
+      profils: [...c.querySelectorAll('div[style]')].map(d => d.textContent).filter(x => x.startsWith('App ')) } : null; })()"""
+    SIMULE_DETAIL = """(() => {
+      const base = (detail) => ({ aggregated: { events: {}, questions_depart: [], questions_depart_detail: detail }, errors: {} });
+      const s = document.getElementById('dk2-depart'); s.dataset.open = 'true';
+      document.getElementById('dk2-depart-content').innerHTML = renderDkDepart(base([]), base(%s)); return 1; })()"""
+    LIGNES_DETAIL = [
+        {"date": "20261203", "evenement": "leave_reason", "question": "depart", "reponse": "works_badly", "version": "2.79.0",
+         "pays": "Sudan", "modele": "SM-A165F", "android": "16", "count": 1, "users": 1},
+        {"date": "20261203", "evenement": "leave_ask_shown", "question": "depart", "reponse": "(not set)", "version": "2.79.0",
+         "pays": "Sudan", "modele": "SM-A165F", "android": "16", "count": 1, "users": 1},
+        {"date": "20261129", "evenement": "limit_reason", "question": "limite", "reponse": "inconnu_x", "version": "2.80.0",
+         "pays": "Brazil", "modele": "SM-A566E", "android": "17", "count": 2, "users": 1}]
+    ev(SIMULE_DETAIL % json.dumps(LIGNES_DETAIL))
+    d = ev(LIRE_DETAIL) or {}
+    print("  (info)", json.dumps(d, ensure_ascii=False)[:500])
+    t("carte « Qui a répondu » rendue", d.get("titre") == "Qui a répondu", d.get("titre"))
+    lg = d.get("lignes") or []
+    t("3 lignes, date en JJ/MM, nombre a droite", len(lg) == 3 and [l[1] for l in lg] == ["1", "1", "2"] and lg[2][0].startswith("29/11"), lg)
+    t("reponse = libelle FR, question montree = « question montree »",
+      "Ça marchait mal" in lg[0][0] and "question montrée" in lg[1][0] and "inconnu_x" in lg[2][0] and "Question limite atteinte" in lg[2][0], lg)
+    t("profil : app, pays, modele, Android", (d.get("profils") or [""])[0] == "App 2.79.0 · Sudan · SM-A165F · Android 16", d.get("profils"))
+    ev(SIMULE_DETAIL % "undefined")
+    t("champ absent (cache d une passerelle anterieure) -> message d attente, pas un affichage vide",
+      "pas encore disponible" in (ev("document.querySelector('#dk2-depart-content')?.textContent || ''") or ""), "carte")
+    ev(SIMULE_DETAIL % "[]")
+    t("aucune ligne -> pas de carte", ev("!!document.querySelector('#dk2-depart [data-role^=dk-detail]')") is False)
+    ev(SIMULE_DETAIL % json.dumps(LIGNES_DETAIL))
+    capture("detail-simule-1280", 1280)
+    # erreurs rendues par la passerelle (rapport GA4 en echec) : message explicite, pas un tableau vide
+    ev("""(() => { const s = document.getElementById('dk2-depart'); s.dataset.open = 'true';
+      document.getElementById('dk2-depart-content').innerHTML = renderDkDepart({ aggregated: { events: {}, questions_depart: [] }, errors: {} },
+        { aggregated: { events: {}, questions_depart: [] }, errors: { questions_depart_detail: 'HTTP 400' } }); return 1; })()""")
+    t("erreur passerelle -> dit pourquoi", "Détail par appareil indisponible" in (ev("document.querySelector('#dk2-depart-content')?.textContent || ''") or ""))
+    ev(SIMULE_DETAIL % json.dumps(LIGNES_DETAIL))
+
+    print("\n=== 360 px : le detail ne deborde pas ===")
+    cmd("Emulation.setDeviceMetricsOverride", {"width": 360, "height": 800, "deviceScaleFactor": 1, "mobile": True})
+    time.sleep(1)
+    dep360 = ev("""(() => { const de = document.documentElement, el = document.getElementById('dk2-depart'), out = [];
+      el.querySelectorAll('[data-role^=dk-detail] *').forEach(c => { const r = c.getBoundingClientRect(); if (r.width && r.right > 360.5) out.push((c.className || c.tagName) + ' right=' + Math.round(r.right)); });
+      return { page: de.scrollWidth <= de.clientWidth, deborde: out.slice(0, 5) }; })()""")
+    t("detail : la page ne deborde pas a 360 px", bool(dep360) and dep360.get("page") is True, dep360)
+    t("detail : aucune ligne ne sort du cadre a 360 px", bool(dep360) and not dep360.get("deborde"), dep360)
+    capture("detail-simule-360", 360)
+    cmd("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+    ev(fake)
 
     print("\n=== 360 px : rien ne deborde (avec les donnees simulees) ===")
     cmd("Emulation.setDeviceMetricsOverride", {"width": 360, "height": 800, "deviceScaleFactor": 1, "mobile": True})

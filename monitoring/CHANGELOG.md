@@ -6,6 +6,9 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.73.0 — 04/12/2026
+- DictoKey › « Pourquoi ils partent » › « Qui a répondu » : détail brut de chaque question montrée et de chaque réponse sur 28 j (date, version de l'app, pays, modèle du téléphone, Android). Source : `aggregated.questions_depart_detail` de `/admin/firebase-stats?period=28d` (passerelle DictoKey ≥ 1.18.6). Anonyme : un appareil se reconnaît par la combinaison date × pays × modèle, puis se retrouve dans le registre des appareils. Objectif : remonter à une famille de causes (Quang, 04/12 : garder les utilisateurs). Champ absent (cache de la passerelle < 1 h après déploiement) → message d'attente ; erreur → motif affiché. Une ligne par événement, pas de tableau : tient à 360 px sans défilement. Banc `test_dk_tab.py` : version attendue v2.73.0, 9 contrôles de plus.
+
 ## v2.72.0 — 01/12/2026
 - DictoKey › Usage › « Fonctions utilisées » : libellés français des événements de l'app 2.81 (appui long de la bulle en mains libres : langue 2 / 3e langue, mode choisi, 3e langue réglée ou retirée, bulle d'essai des réglages). Aucun appel réseau en plus.
 
