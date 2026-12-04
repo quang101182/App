@@ -8,7 +8,7 @@
 import base64, json, os, pathlib, subprocess, sys, time, urllib.request
 import websocket
 
-ATTENDU_VERSION = "v2.73.0-comptes"
+ATTENDU_VERSION = "v2.74.0-comptes"
 PAGE = pathlib.Path("D:/Download/02-Apps-Web/Repo-github/App/monitoring/monitoring-v2.html")
 PORT = 9243
 PROFIL = pathlib.Path(os.environ["TEMP"]) / "EdgeAuto-dktab"
@@ -109,6 +109,10 @@ try:
     print("\n=== Pourquoi ils partent, vraies donnees ===")
     dep = ev("document.querySelector('#dk2-depart')?.textContent || ''") or ""
     t("carte « 🚪 Pourquoi ils partent » presente", "🚪 Pourquoi ils partent" in dep, dep[:200])
+    # v2.74.0 : le bandeau dit la vérité (2.80 en ligne le 01/12 ; nos événements de test sont exclus par la passerelle)
+    t("bandeau : 2.80 en ligne depuis le 01/12/2026, règles mélangées",
+      "App 2.80 en ligne depuis le 01/12/2026" in dep and "mélange les deux règles" in dep and "en examen" not in dep, dep[:320])
+    t("bandeau : plus d'« événements de test inclus », exclusion dite", "inclus" not in dep and "sont exclus" in dep, dep[:320])
     print("  (info)", dep[:300].replace("\n", " "))
     # refresh=1 : sans lui, le cache KV (1 h) d'une passerelle anterieure rendrait un JSON sans le detail (v1.18.5)
     fb = {p: gw(f"/admin/firebase-stats?period={p}&refresh=1") for p in ("7d", "28d")}

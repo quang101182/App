@@ -6,6 +6,9 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2.74.0 — 04/12/2026
+- DictoKey › « Pourquoi ils partent » : le bandeau de lecture disait 2 choses fausses. (1) « App 2.80 en examen Google depuis le 01/12 » alors qu'elle est en ligne depuis le 01/12/2026 (constatée 19:54) : `DK_APP_280.enLigne` renseigné, le bandeau affiche « en ligne depuis le 01/12/2026 » et prévient qu'une période qui couvre cette date mélange les deux règles de questions. (2) « 6 événements de test du 01/12 (Samsung) inclus » : faux, la passerelle exclut les builds de test (`GA4_SANS_ROBOTS`, `gateway/src/index.js`) et aucun n'apparaît dans les chiffres ; remplacé par « Les événements de nos bancs de test (builds de test) sont exclus ». Banc `test_dk_tab.py` : version attendue v2.74.0, 2 contrôles de plus.
+
 ## v2.73.0 — 04/12/2026
 - DictoKey › « Pourquoi ils partent » › « Qui a répondu » : détail brut de chaque question montrée et de chaque réponse sur 28 j (date, version de l'app, pays, modèle du téléphone, Android). Source : `aggregated.questions_depart_detail` de `/admin/firebase-stats?period=28d` (passerelle DictoKey ≥ 1.18.6). Anonyme : un appareil se reconnaît par la combinaison date × pays × modèle, puis se retrouve dans le registre des appareils. Objectif : remonter à une famille de causes (Quang, 04/12 : garder les utilisateurs). Champ absent (cache de la passerelle < 1 h après déploiement) → message d'attente ; erreur → motif affiché. Une ligne par événement, pas de tableau : tient à 360 px sans défilement. Banc `test_dk_tab.py` : version attendue v2.73.0, 9 contrôles de plus.
 
