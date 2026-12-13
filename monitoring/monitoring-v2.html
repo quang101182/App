@@ -637,6 +637,30 @@
     .etsy-points { margin: 6px 0 0; padding-left: 18px; color: var(--ink-muted); font-size: .76rem; }
     .etsy-points li { margin: 2px 0; }
     .etsy-points li.passe { color: var(--ink-faint); text-decoration: line-through; }
+    /* v2.75.0 — bilan de la boutique : 3 chiffres, alerte, fil une ligne par vente (dépliable), ce qui se vend */
+    .etsy-res { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 4px; }
+    .etsy-res .v.neg { color: var(--bad, #c0392b); } .etsy-res .v.pos { color: var(--good); }
+    .etsy-solde { color: var(--ink-muted); font-size: .76rem; margin: 2px 0 10px; }
+    .etsy-solde b { color: var(--ink); }
+    .etsy-fil { border: 1px solid var(--line); border-radius: var(--radius-sm); margin: 0 0 10px; font-size: .8rem; font-variant-numeric: tabular-nums; }
+    .etsy-fil .t { padding: 6px 10px; color: var(--ink-muted); font-size: .74rem; border-bottom: 1px solid var(--line); }
+    .etsy-row { display: grid; grid-template-columns: 3.3em minmax(0, 1fr) 5.2em 5.6em; gap: 6px; align-items: baseline; padding: 5px 10px; }
+    .etsy-row span:nth-child(n+3) { text-align: right; white-space: nowrap; }
+    .etsy-fil details { border-bottom: 1px solid var(--line); }
+    .etsy-fil details > summary { list-style: none; cursor: pointer; }
+    .etsy-fil details > summary::-webkit-details-marker { display: none; }
+    .etsy-fil details > summary .q::before { content: "▸ "; color: var(--ink-faint); }
+    .etsy-fil details[open] > summary .q::before { content: "▾ "; }
+    .etsy-fil .det { padding: 0 10px 6px calc(3.3em + 16px); color: var(--ink-muted); font-size: .74rem; }
+    .etsy-fil .att { color: var(--ink-muted); border-bottom: 1px solid var(--line); }
+    .etsy-fil .tag { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 8px; font-size: .66rem; background: var(--line); color: var(--ink-muted); }
+    .etsy-fil .tot { border-top: 1px solid var(--line); font-weight: 600; }
+    .etsy-fil .tot.fin { border-top: 2px solid var(--ink-faint); }
+    .etsy-row .neg { color: var(--bad, #c0392b); } .etsy-row .pos { color: var(--good); }
+    .etsy-vend { width: 100%; border-collapse: collapse; font-size: .78rem; margin: 0 0 6px; }
+    .etsy-vend th, .etsy-vend td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .etsy-vend th { color: var(--ink-muted); font-weight: 500; font-size: .72rem; }
+    .etsy-vend td:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
     @media (max-width: 640px) {
       .freshbar { flex-wrap: nowrap; align-items: center; min-height: 40px; margin-bottom: 16px; padding: 7px 12px; font-size: .8rem; }
       .freshbar .fresh-long { display: none; }
@@ -780,7 +804,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.74.0-comptes';
+    const VERSION = 'v2.75.0-boutique';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -4083,7 +4107,6 @@
         + k('Visites', nb(e.visites), e.periode || '')
         + k('Commandes', nb(e.commandes), e.commandesPub != null ? `dont ${nb(e.commandesPub)} via la pub` : '')
         + k('Favoris', nb(e.favoris), e.paniers != null ? `${nb(e.paniers)} paniers abandonnés` : '')
-        + k('Pub dépensée', eur(p.depenseTTC), p.periodeDepense ? `TTC · ${p.periodeDepense}` : 'TTC')
         + `</div>`;
       const rentable = typeof p.coutParVente === 'number' && typeof p.marge === 'number' && p.coutParVente <= p.marge;
       const pubLine = (p.coutParVente != null || p.plafond)
@@ -4097,9 +4120,61 @@
       const liens = Array.isArray(e.liens) && e.liens.length
         ? `<span class="yt-links">${e.liens.map(l => `<a href="${safeText(l.url)}" target="_blank" rel="noopener">${safeText(l.nom)}</a>`).join('')}</span>`
         : '';
+      // v2.75.0 (13/12/2026) — bilan : demandé par Quang (« une ligne par vente, chronologique, frais et pub séparés, moins les
+      // prélèvements prévus ; simple, pas une usine à gaz »), conception validée en trio Codex + Gemini (3 tours).
+      // Tout est recalculé ici depuis e.bilan.lignes : en-tête, fil et totaux ne peuvent pas se contredire.
+      let bilanHtml = '';
+      const B = e.bilan && Array.isArray(e.bilan.lignes) ? e.bilan.lignes : null;
+      if (B) {
+        const r2 = v => Math.round(v * 100) / 100;
+        const reste = x => r2((x.ca || 0) - (x.frais || 0) - (x.pub || 0) - (x.fab || 0) - (x.prel || 0));
+        const somme = types => r2(B.filter(x => types.includes(x.type)).reduce((a, x) => a + reste(x), 0));
+        const sg = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${eur(Math.abs(v))}`;
+        const cls = v => v < 0 ? 'neg' : v > 0 ? 'pos' : '';
+        const etsy = somme(['etsy', 'pub', 'fiches']), hors = somme(['hors']), lanc = somme(['depart']);
+        const solde = r2(etsy + hors + lanc);
+        const ventes = B.filter(x => x.type === 'etsy');
+        const fiches = r2(B.filter(x => x.type === 'fiches').reduce((a, x) => a + (x.frais || 0), 0));
+        const pubT = r2(B.filter(x => x.type === 'pub').reduce((a, x) => a + (x.pub || 0), 0));
+        const avant = ventes.length ? r2(ventes.reduce((a, x) => a + reste(x), 0) / ventes.length) : 0;
+        const avecFiches = ventes.length ? r2((ventes.reduce((a, x) => a + reste(x), 0) - fiches) / ventes.length) : 0;
+        const parVente = e.commandesPub ? r2(pubT / e.commandesPub) : null;
+        const res = (l, v, n) => `<div class="etsy-kpi"><div class="l">${safeText(l)}</div><div class="v ${cls(v)}">${safeText(sg(v))}</div>${n ? `<div class="n">${safeText(n)}</div>` : ''}</div>`;
+        const head = `<div class="etsy-res">`
+          + res('Etsy, activité courante', etsy, 'ventes − frais − pub − fabrication − cotisations')
+          + res('Hors entreprise', hors, 'non déclarée, sans cotisations comptées')
+          + res('Lancement (une fois)', lanc, 'test et exemplaires pour les photos')
+          + `</div><div class="etsy-solde">Solde global <b>${safeText(sg(solde))}</b> · additionne du déclaré et du non déclaré · avant impôt sur le revenu</div>`;
+        const alerte = parVente != null
+          ? `<div class="etsy-pub${parVente <= avant ? ' ok' : ''}">Une vente Etsy laisse <b>${safeText(eur(avant))}</b> avant pub (<b>${safeText(eur(avecFiches))}</b> en comptant les fiches). La pub coûte <b>${safeText(eur(parVente))}</b> par vente qu'elle apporte : <b>${safeText(nb(r2(parVente / avant)))} fois</b> la marge (${safeText(nb(r2(parVente / avecFiches)))} fois fiches comprises).${typeof (e.pub || {}).seuilArret === 'number' && e.pub.seuilArret > avant ? ` Le seuil d'arrêt décidé (${safeText(nb(e.pub.seuilArret))} € par vente) est au-dessus de la marge : <b>à revoir</b>.` : ''}</div>`
+          : '';
+        const ligne = x => {
+          const v = reste(x), dt = safeText(jm(x.d).slice(0, 5));
+          const tag = x.type === 'hors' ? '<span class="tag">non déclarée</span>' : '';
+          const ca = x.ca ? eur(x.ca) : '';
+          if (x.type === 'etsy' || x.type === 'hors') {
+            const det = [x.frais ? `frais Etsy −${eur(x.frais)}` : '', x.fab ? `fabrication et envoi −${eur(x.fab)}` : '', x.prel ? `cotisations −${eur(x.prel)}` : 'pas de cotisations'].filter(Boolean).join(' · ');
+            return `<details><summary class="etsy-row"><span>${dt}</span><span class="q">${safeText(x.quoi)}${tag}</span><span>${safeText(ca)}</span><span class="${cls(v)}">${safeText(sg(v))}</span></summary><div class="det">${safeText(det)}</div></details>`;
+          }
+          return `<div class="etsy-row att"><span>${dt}</span><span>${safeText(x.quoi)}</span><span></span><span class="${cls(v)}">${safeText(sg(v))}</span></div>`;
+        };
+        const tot = (l, v, fin) => `<div class="etsy-row tot${fin ? ' fin' : ''}"><span></span><span>${safeText(l)}</span><span></span><span class="${cls(v)}">${safeText(sg(v))}</span></div>`;
+        const fil = `<div class="etsy-fil"><div class="t">Une ligne par vente (touche une vente pour le détail) · <b>CA</b> = payé par le client · <b>Reste</b> = ce qu'il reste après frais, fabrication et cotisations ${safeText(e.bilan.urssaf || '')}</div>`
+          + `<div class="etsy-row att" style="font-size:.72rem"><span>Date</span><span>Vente</span><span>CA</span><span>Reste</span></div>`
+          + B.slice().sort((a, b) => String(a.d).localeCompare(String(b.d))).map(ligne).join('')
+          + tot('Etsy, activité courante', etsy) + tot('Hors entreprise', hors) + tot('Lancement', lanc) + tot('Solde global', solde, true)
+          + `</div>`;
+        const V = e.ventes;
+        const vend = V && Array.isArray(V.produits)
+          ? `<div class="etsy-line"><b>Ce qui se vend sur Etsy</b></div><table class="etsy-vend"><tr><th>Vêtement</th><th>Pièces</th><th>Reste par pièce, avant pub</th></tr>`
+            + V.produits.map(p => `<tr><td>${safeText(p.nom)}</td><td>${safeText(nb(p.pieces))}</td><td>${safeText(p.reste || '')}</td></tr>`).join('')
+            + `</table>${V.couleurs ? `<div class="etsy-line">Couleurs : ${safeText(V.couleurs)}</div>` : ''}${V.hors ? `<div class="etsy-line">${safeText(V.hors)}</div>` : ''}${V.analyse ? `<div class="etsy-line" style="color:var(--ink)">💡 ${safeText(V.analyse)}</div>` : ''}`
+          : '';
+        bilanHtml = head + alerte + fil + vend;
+      }
       return `${stale}<div class="etsy-card" style="--etsy-color:${safeText(e.couleur || '#f1641e')}">`
         + `<div class="etsy-head"><b>${safeText(e.boutique)}</b><span>ouverte le ${safeText(jm(e.ouverte).slice(0, 5))} · relevé du ${safeText(jm(e.releve))}${e.releve && /T(\d{2}:\d{2})/.test(e.releve) ? ` à ${safeText(/T(\d{2}:\d{2})/.exec(e.releve)[1])}` : ''}</span>${liens}</div>`
-        + kpis + pubLine + sources + points
+        + bilanHtml + kpis + pubLine + sources + points
         + (e.source ? `<div class="etsy-line" style="color:var(--ink-faint)">Source : ${safeText(e.source)}</div>` : '')
         + `</div>`;
     }
