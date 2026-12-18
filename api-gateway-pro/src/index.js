@@ -1296,6 +1296,7 @@ export default {
       }
       // GET : ventilation complète par source (même procédé que `by_btn_all` de /api/click).
       let by_src = {};
+      const erreurs = [];
       if (method !== 'POST') {
         try {
           const listed = await env.PRO_KV.list({ prefix: `${prefix}:src:` });
@@ -1304,9 +1305,10 @@ export default {
             const m = k.name.match(/:src:(.+):total$/);
             if (m) by_src[m[1]] = parseInt(vals[i]) || 0;
           });
-        } catch (e) { by_src = {}; }
+          if (listed.list_complete === false) erreurs.push('by_src');
+        } catch (e) { by_src = {}; erreurs.push('by_src'); }
       }
-      return json({ page, total, today: todayCount, by_src });
+      return json({ page, total, today: todayCount, by_src, erreurs });
     }
 
     // ── Click counter (Play Store CTA tracking) ────────────────────────
@@ -1346,14 +1348,22 @@ export default {
         return json({ page, btn, total, today: todayCount });
       }
       // GET: return all click stats
+      const erreurs = [];
+      const bouton = async nom => {
+        try { return await env.PRO_KV.get(`${prefix}:btn:${nom}:total`); }
+        catch {
+          if (!erreurs.includes('by_btn')) erreurs.push('by_btn');
+          return null;
+        }
+      };
       const [totalRaw, todayRaw, heroRaw, pricingRaw, navRaw, ctaRaw, stickyRaw] = await Promise.all([
         env.PRO_KV.get(`${prefix}:total`),
         env.PRO_KV.get(`${prefix}:${today}`),
-        env.PRO_KV.get(`${prefix}:btn:hero:total`),
-        env.PRO_KV.get(`${prefix}:btn:pricing:total`),
-        env.PRO_KV.get(`${prefix}:btn:nav:total`),
-        env.PRO_KV.get(`${prefix}:btn:cta:total`),
-        env.PRO_KV.get(`${prefix}:btn:sticky:total`),
+        bouton('hero'),
+        bouton('pricing'),
+        bouton('nav'),
+        bouton('cta'),
+        bouton('sticky'),
       ]);
       // v1.14.0 ADDITIF : ventilation COMPLÈTE par bouton via KV.list (funnel dashboards, ex se7).
       // Les 5 clés fixes ci-dessus sont conservées pour compat. Non bloquant si la list échoue.
@@ -1370,7 +1380,7 @@ export default {
           }));
           cursor = res.list_complete ? null : res.cursor;
         } while (cursor);
-      } catch (e) { /* non-fatal — by_btn_all reste partiel/vide */ }
+      } catch (e) { erreurs.push('by_btn_all'); }
       return json({
         page, total: parseInt(totalRaw) || 0, today: parseInt(todayRaw) || 0,
         by_btn: {
@@ -1380,7 +1390,7 @@ export default {
           cta: parseInt(ctaRaw) || 0,
           sticky: parseInt(stickyRaw) || 0,
         },
-        by_btn_all,
+        by_btn_all, erreurs,
       });
     }
 
