@@ -43,6 +43,7 @@
 
 import { APPS_STT, MAI_CLES, estPanneMai, compterSecondes, appDemandee, lireMoteur, etatMoteur, basculer, noterPanne, alerterPanne, cibleMai }
   from './stt_moteur.js';
+import { lireSante, suivre } from './stt_sante.js';
 import { refusTaille, refusCoupe, compterVolume, reprendre, etatGarde } from './stt_garde.js';   // v1.30.0
 import { lireHeures, refusHeures, ajouterHeures, etatAffiche, signalerRefus } from './plafond_heures.js';   // v1.31.0
 import { lireEssaiSec, refusEssai, ajouterEssai, etatEssai, LIMITE_ESSAI_SEC } from './essai_heures.js';   // v1.33.0 : plafond à vie de l'essai gratuit
@@ -72,7 +73,8 @@ import { compterCout, moteurGroq, dureeWav, lireCouts } from './stt_cout.js';   
 //   qui DOIT rougir sur les nouveaux cas).
 //   Numérotation : la 1.32.0 est livrée à part (compteurs /api/visit et /api/click, non touchés ici).
 // Historique de version (1.32.0, livrée à part) : 1.32.0 (18/12/2026) : /api/visit et /api/click (GET) exposent `erreurs` (sections illisibles) au lieu de rendre 0 en silence ; champs existants inchangés (lot L0 du tableau de bord). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
-const VERSION = '1.33.0';   // 1.33.0 (18/12/2026) : pack 30 jours sans renouvellement + essai gratuit sans carte (plan `try`, POST /api/trial, plafond a vie de 600 s d'audio). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
+// v1.34.0 (18/12/2026) - Santé MAI et Groq, garde Pro et reprise par identifiant de coupure.
+const VERSION = '1.34.0';   // 1.33.0 (18/12/2026) : pack 30 jours sans renouvellement + essai gratuit sans carte (plan `try`, POST /api/trial, plafond a vie de 600 s d'audio). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
 // 1.29.0 (06/10/2026) : cout des transcriptions par moteur (P8) -- un evenement KV par transcription MAI ou Groq (aucune perte en parallele), GET /admin/stt-cout lu par le dashboard (onglet Moteurs). Module src/stt_cout.js (copie identique de la gateway principale). Aucun changement de reponse pour l'app. 1.28.0 (05/10/2026) : /config liste les NOMS de cles (1 list au lieu de 5 lectures de valeurs). 1.27.0 (05/10/2026) : alerte panne MAI seulement a la 2e panne en < 10 min (l'app reessaie 3 fois depuis v1.4.1 ; un 520 isole alertait pour rien). 1.26.0 (03/10/2026) : MAI-Transcribe-2 pour SubWhisper Pro -- POST /api/mai (quota transcription, decompte sur succes), GET /api/stt-engine?app=swp, GET|POST /admin/stt-engine?app=swp (interrupteur au dashboard, defaut groq), alerte Telegram <= 1/h sur VRAIE panne, AUCUNE bascule auto. Module src/stt_moteur.js (copie de la gateway principale).
 // v1.25.3 (2026-10-01) - API Polar : version EPINGLEE (en-tete Polar-Version).
 //   Polar versionne son API par trimestre depuis le 01/10/2026 ; sans en-tete, un appel suit la
@@ -423,19 +425,26 @@ async function telegramPanne(env, texte) {
 }
 
 // v1.30.0 : ces deux routes relaient le corps sans le lire : la taille se juge sur l'en-tete, obligatoire.
-async function gardeAudio(request, env) {
+async function gardeAudio(request, env, trace) {
   const cl = request.headers.get('Content-Length');
-  if (!(Number(cl) > 0)) return err('Content-Length requis', 411);
-  const r = refusTaille(cl) || await refusCoupe(env.PRO_KV);
+  if (!(Number(cl) > 0)) {
+    trace.refus = 'taille';
+    return err('Content-Length requis', 411);
+  }
+  const r = refusTaille(cl) || await refusCoupe(env.PRO_KV, trace);
+  if (r) trace.refus = r.statut === 413 ? 'taille' : 'coupe_circuit';
   return r ? json(r.corps, r.statut) : null;
 }
 
-async function proxyMai(request, env, ctx, proKey, plan) {
-  const garde = await gardeAudio(request, env);
+async function proxyMai(request, env, ctx, proKey, plan, trace) {
+  const garde = await gardeAudio(request, env, trace);
   if (garde) return garde;
   let cle = null;
   for (const nom of MAI_CLES) { cle = await getApiKey(nom, env); if (cle) break; }
-  if (!cle) return err('AZURE_SPEECH_KEY not configured', 503);
+  if (!cle) {
+    trace.refus = 'configuration';
+    return err('AZURE_SPEECH_KEY not configured', 503);
+  }
   const app = 'swp';
   const panne = async (status, message) => {
     // v1.27.0 : une panne isolee (l'app reessaie depuis v1.4.1) n'alerte plus, la 2e en < 10 min oui
@@ -447,18 +456,24 @@ async function proxyMai(request, env, ctx, proKey, plan) {
     const entetes = { 'Ocp-Apim-Subscription-Key': cle };
     const ct = request.headers.get('Content-Type');
     if (ct) entetes['Content-Type'] = ct;   // jamais un en-tete vide (revue Groq 03/10)
-    resp = await fetch(await cibleMai(env.PRO_KV), { method: 'POST', headers: entetes, body: request.body });
+    const cible = await cibleMai(env.PRO_KV);
+    trace.moteur = 'mai2';
+    trace.reseau = true;
+    resp = await fetch(cible, { method: 'POST', headers: entetes, body: request.body });
   } catch (e) {
     ctx.waitUntil(panne(0, String(e && e.message || e)));
     return err('stt_indisponible: MAI injoignable', 502);
   }
+  trace.reseau = false;
+  trace.initial = resp.status;
   if (estPanneMai(resp.status)) {
     const copie = resp.clone();
     ctx.waitUntil(copie.text().catch(() => '').then((t) => panne(resp.status, t.slice(0, 200))));
   } else if (resp.ok) {
     // v1.29.0 (P8) : + cout par moteur (evenement unique par transcription, voir stt_cout.js)
     const copie = resp.clone();
-    ctx.waitUntil(copie.json().then((j) => Promise.all([
+    trace.lecture = copie.json();
+    ctx.waitUntil(trace.lecture.then((j) => Promise.all([
       compterSecondes(env.PRO_KV, app, j && j.durationMilliseconds),
       compterCout(env.PRO_KV, app, 'mai2', (Number(j && j.durationMilliseconds) || 0) / 1000),
       compterVolume(env.PRO_KV, (Number(j && j.durationMilliseconds) || 0) / 1000, (t) => telegramPanne(env, t)),
@@ -472,21 +487,31 @@ async function proxyMai(request, env, ctx, proKey, plan) {
   });
 }
 
-async function proxyGroq(request, env, ctx, proKey, plan) {
-  const garde = await gardeAudio(request, env);
+async function proxyGroq(request, env, ctx, proKey, plan, trace) {
+  const garde = await gardeAudio(request, env, trace);
   if (garde) return garde;
   const key = await getApiKey('GROQ_KEY', env);
-  if (!key) return err('Groq API key not configured', 503);
+  if (!key) {
+    trace.refus = 'configuration';
+    return err('Groq API key not configured', 503);
+  }
   const ct = request.headers.get('Content-Type') || '';
   const headers = { 'Authorization': `Bearer ${key}` };
   if (ct) headers['Content-Type'] = ct;
   const copieReq = request.clone();   // v1.29.0 (P8) : modele + fichier relus APRES la reponse, hors chemin critique
+  trace.moteur = 'groq';
+  trace.reseau = true;
   const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'POST',
     headers,
     body: request.body,
   });
-  if (resp.ok && ctx) ctx.waitUntil(compterGroq(env, copieReq, resp.clone(), proKey, plan).catch(() => {}));
+  trace.reseau = false;
+  trace.initial = resp.status;
+  if (resp.ok && ctx) {
+    trace.lecture = resp.clone().json();
+    ctx.waitUntil(compterGroq(env, copieReq, trace.lecture, proKey, plan).catch(() => {}));
+  }
   else if (copieReq.body) copieReq.body.cancel().catch(() => {});   // copie inutile : liberee tout de suite
   return new Response(resp.body, {
     status: resp.status,
@@ -495,9 +520,9 @@ async function proxyGroq(request, env, ctx, proKey, plan) {
 }
 
 // v1.29.0 (P8) - duree lue dans la reponse (verbose_json, ce que demande l'app), sinon dans l'en-tete du WAV
-async function compterGroq(env, copieReq, copieResp, proKey, plan) {
+async function compterGroq(env, copieReq, lecture, proKey, plan) {
   let j = null, modele = '', fichier = null;
-  try { j = await copieResp.json(); } catch { /* format texte */ }
+  try { j = await lecture; } catch { /* format texte */ }
   try { const fd = await copieReq.formData(); modele = String(fd.get('model') || ''); fichier = fd.get('file'); } catch { /* illisible */ }
   let sec = Number(j && j.duration) || 0;
   if (!sec && fichier && typeof fichier.arrayBuffer === 'function') sec = dureeWav(await fichier.arrayBuffer());
@@ -1694,10 +1719,20 @@ export default {
 
       // v1.26.0 - interrupteur de moteur STT de SubWhisper Pro (onglet Moteurs du dashboard)
       if (path === '/admin/stt-engine' && (method === 'GET' || method === 'POST')) {
+        if (method === 'POST' && url.searchParams.get('reprendre') === '1') {
+          const corps = await request.json().catch(() => null);
+          const resultat = await reprendre(env.PRO_KV, corps?.coupure_id);
+          return json(resultat, resultat.ok ? 200 : 409);
+        }
         const app = appDemandee(url);
         if (!app) return json({ error: 'app inconnue', apps: Object.keys(APPS_STT) }, 400);
-        if (method === 'GET') return json({ ok: true, ...(await etatMoteur(env.PRO_KV, app)), garde: await etatGarde(env.PRO_KV) });
-        if (url.searchParams.get('reprendre') === '1') return json(await reprendre(env.PRO_KV));   // v1.30.0
+        if (method === 'GET') {
+          const moteur = await etatMoteur(env.PRO_KV, app);
+          const ms = Date.now();
+          const garde = await etatGarde(env.PRO_KV, ms, ['swp']);
+          const sante = await lireSante(env.PRO_KV, garde, ms);
+          return json({ ok: true, ...moteur, garde, sante });
+        }
         let corps = null; try { corps = await request.json(); } catch { /* 400 plus bas */ }
         const r = await basculer(env.PRO_KV, app, corps);
         return json(r.body, r.status);
@@ -2125,10 +2160,13 @@ export default {
         return handleTrial(request, env, ctx);
       }
 
+      const journalSTT = path === '/api/groq' || (path === '/api/mai' && method === 'POST');
+      const refuser = (refus, rep) => journalSTT ? suivre(ctx, env.PRO_KV, { refus }, rep) : rep;
+
       // All other API routes require valid pro key
-      if (!proKey) return err('X-Pro-Key header required', 401);
+      if (!proKey) return refuser('authentification', err('X-Pro-Key header required', 401));
       const proData = await validateProKey(proKey, env);
-      if (!proData) return err('Invalid, expired, or revoked pro key', 403);
+      if (!proData) return refuser('authentification', err('Invalid, expired, or revoked pro key', 403));
 
       // v1.23.0 - empreinte (hachee) du premier appel de la cle, pour le seul
       // monitoring des comptes multiples. Sort immediatement si deja enregistree.
@@ -2137,7 +2175,8 @@ export default {
       // ── StoryVoice (sv_ keys): fully isolated prepaid-credits path. Returns BEFORE
       // any SubWhisper usage logic runs (checkUsageLimit / PLAN_LIMITS / incrementUsage). ──
       if (proKey.startsWith('sv_')) {
-        return handleStoryVoice(request, env, ctx, path, proKey, proData);
+        const rep = handleStoryVoice(request, env, ctx, path, proKey, proData);
+        return journalSTT ? suivre(ctx, env.PRO_KV, { storyVoice: true }, rep) : rep;
       }
 
       // v1.26.0 - moteur STT a utiliser (lu par l'app au debut d'une transcription) : ne consomme rien
@@ -2149,7 +2188,7 @@ export default {
 
       // Rate limit check
       if (!await checkRateLimit(proKey, env)) {
-        return err('Rate limit exceeded. Max 10 requests/minute.', 429);
+        return refuser('limite_minute', err('Rate limit exceeded. Max 10 requests/minute.', 429));
       }
 
       // Determine usage type for this route
@@ -2163,19 +2202,19 @@ export default {
         const refus = refusHeures(proData.plan, await lireHeures(env.PRO_KV, proKey));
         if (refus) {
           ctx.waitUntil(signalerRefus(env.PRO_KV, proKey, (t) => telegramPanne(env, t)));
-          return json(refus, 402);
+          return refuser('plafond_mois', json(refus, 402));
         }
         // v1.33.0 : plafond À VIE de l'essai gratuit (10 min d'audio), toujours actif, avant tout appel fournisseur.
         if (proData.plan === 'try') {
           const refuse = refusEssai(await lireEssaiSec(env.PRO_KV, proKey));
-          if (refuse) return json(refuse, 402);
+          if (refuse) return refuser('essai', json(refuse, 402));
         }
       }
 
       // Check monthly usage limit
       const limitCheck = checkUsageLimit(proData, usageType);
       if (limitCheck.blocked) {
-        return json({ error: limitCheck.reason, usage: limitCheck.usage, limits: limitCheck.limits }, 429);
+        return refuser('plafond_mois', json({ error: limitCheck.reason, usage: limitCheck.usage, limits: limitCheck.limits }, 429));
       }
 
       // v1.24.0 - decompte seulement sur succes du fournisseur (`relayerEtCompter`).
@@ -2197,12 +2236,16 @@ export default {
 
       // MAI proxy (v1.26.0) - meme quota et meme decompte que Groq : une tranche transcrite = une transcription
       if (path === '/api/mai' && method === 'POST') {
-        return relayerEtCompter(proxyMai(request, env, ctx, proKey, proData.plan), proKey, 'transcription', env, ctx);
+        const trace = {};
+        const rep = relayerEtCompter(proxyMai(request, env, ctx, proKey, proData.plan, trace), proKey, 'transcription', env, ctx);
+        return suivre(ctx, env.PRO_KV, trace, rep);
       }
 
       // Groq proxy
       if (path === '/api/groq') {
-        return relayerEtCompter(proxyGroq(request, env, ctx, proKey, proData.plan), proKey, 'transcription', env, ctx);
+        const trace = {};
+        const rep = relayerEtCompter(proxyGroq(request, env, ctx, proKey, proData.plan, trace), proKey, 'transcription', env, ctx);
+        return suivre(ctx, env.PRO_KV, trace, rep);
       }
 
       // AssemblyAI proxy - seule la CREATION d'une transcription compte (ni l'upload, ni le suivi GET).

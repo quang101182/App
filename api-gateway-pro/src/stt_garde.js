@@ -1,6 +1,4 @@
-// stt_garde.js v1.1.0 (01/11/2026) : garde-fous de coût de la transcription.
-// Copie IDENTIQUE dans 3 passerelles : dictokey/gateway, dictokey-pc/gateway, App/api-gateway-pro.
-// Toute modification se reporte dans les 3 (test_stt_garde.mjs compare les copies).
+// Garde DictoKey v1.21.0. Reprise conditionnelle propre à cette passerelle.
 //
 // 1. Taille maximale côté serveur : jusqu'ici seule l'application limitait les envois.
 // 2. Coupe-circuit : volume du jour anormal -> transcription arrêtée, alerte Telegram, reprise manuelle.
@@ -31,8 +29,10 @@ export function refusTaille(octets) {
 }
 
 /** Refus si le coupe-circuit est déclenché. */
-export async function refusCoupe(kv) {
-  return (await kv.get(CLE_COUPE))
+export async function refusCoupe(kv, trace = {}) {
+  let active;
+  try { active = await kv.get(CLE_COUPE); } catch { trace.lecture_degradee = true; return null; }
+  return active
     ? { statut: 503, corps: { error: 'stt_indisponible', message: MESSAGE_COUPE, coupe: true } } : null;
 }
 
@@ -73,7 +73,7 @@ export async function compterVolume(kv, sec, alerter, maintenant = Date.now()) {
       return { coupe: false, total, seuil };
     }
     if (await kv.get(CLE_COUPE)) return { coupe: false, total, seuil };
-    await kv.put(CLE_COUPE, JSON.stringify({ at: new Date(maintenant).toISOString(), heures: Math.round(total / 360) / 10, seuilHeures: Math.round(seuil / 360) / 10 }));
+    await kv.put(CLE_COUPE, JSON.stringify({ coupure_id: crypto.randomUUID(), at: new Date(maintenant).toISOString(), heures: Math.round(total / 360) / 10, seuilHeures: Math.round(seuil / 360) / 10 }));
     if (alerter) await alerter(`🛑 Coupe-circuit transcription : ${Math.round(total / 360) / 10} h aujourd'hui, seuil ${Math.round(seuil / 360) / 10} h. Service arrêté jusqu'à ta reprise depuis le tableau de bord (onglet Moteurs).`);
     return { coupe: true, total, seuil };
   } catch (e) {
@@ -82,19 +82,42 @@ export async function compterVolume(kv, sec, alerter, maintenant = Date.now()) {
   }
 }
 
-/** Reprise manuelle : le volume déjà compté aujourd'hui ne redéclenche pas tout de suite. */
-export async function reprendre(kv, maintenant = Date.now()) {
+function identifiant(coupe) {
+  if (!coupe || !Number.isFinite(Date.parse(coupe.at))) return null;
+  return coupe.coupure_id || `ancienne-${coupe.at.slice(0, 10)}-${Date.parse(coupe.at)}`;
+}
+
+// KV ne sérialise pas la vérification et la levée. Relire la coupure juste avant les écritures.
+export async function reprendre(kv, id, maintenant = Date.now()) {
+  const refus = { ok: false, error: 'coupure_id actif requis. Actualisez le tableau de bord.' };
+  if (typeof id !== 'string' || !id) return refus;
   const j = jour(0, maintenant);
-  await kv.put(`cc:repris:${j}`, String(entier(await kv.get(`cc:jour:${j}`))), { expirationTtl: TTL_COMPTEUR });
+  const base = entier(await kv.get(`cc:jour:${j}`));
+  const coupe = JSON.parse(await kv.get(CLE_COUPE));
+  if (identifiant(coupe) !== id) return refus;
+  const cle = `reprise:${coupe.at.slice(0, 10)}:${id}`;
+  if (await kv.get(cle)) return refus;
+  await kv.put(`cc:repris:${j}`, String(base), { expirationTtl: TTL_COMPTEUR });
   await kv.delete(`cc:prealerte:${j}`);
   await kv.delete(CLE_COUPE);
+  await kv.put(cle, JSON.stringify({ jour_utc: j, base_s: base, at: new Date(maintenant).toISOString() }),
+    { expirationTtl: 35 * 86400 });
   return { ok: true, repris: true };
 }
 
-/** État lu par le tableau de bord. */
-export async function etatGarde(kv, maintenant = Date.now()) {
-  const brut = await kv.get(CLE_COUPE);
-  let coupe = null;
-  if (brut) { try { coupe = JSON.parse(brut); } catch { coupe = { at: null, heures: '?', seuilHeures: '?' }; } }
-  return { coupe, heuresDuJour: Math.round(entier(await kv.get(`cc:jour:${jour(0, maintenant)}`)) / 360) / 10, seuilHeures: Math.round((await seuilDuJour(kv, maintenant)) / 360) / 10 };
+export async function etatGarde(kv, maintenant = Date.now(), portee = ['mobile', 'pc']) {
+  const jour_utc = jour(0, maintenant);
+  const etat = { portee, jour_utc, coupe: null, heuresDuJour: null, seuilHeures: null,
+    compteur_s: null, base_s: null, retenu_s: null, seuil_s: null, coupure_id: null, reprise_possible: false };
+  try {
+    const [brut, compteur, base, seuil] = await Promise.all([
+      kv.get(CLE_COUPE), kv.get(`cc:jour:${jour_utc}`), kv.get(`cc:repris:${jour_utc}`), seuilDuJour(kv, maintenant),
+    ]);
+    const coupe = brut ? JSON.parse(brut) : null;
+    const coupure_id = identifiant(coupe);
+    const compteur_s = entier(compteur), base_s = entier(base);
+    return { ...etat, coupe, compteur_s, base_s, retenu_s: compteur_s - base_s, seuil_s: seuil,
+      heuresDuJour: Math.round(compteur_s / 360) / 10, seuilHeures: Math.round(seuil / 360) / 10,
+      coupure_id, reprise_possible: !!coupure_id };
+  } catch { return etat; }
 }
