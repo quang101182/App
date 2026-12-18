@@ -169,7 +169,7 @@ async function mutation(titre, fichierSrc, cible, remplacement, attendu) {
   let dossier;
   try {
     dossier = mkdtempSync(join(tmpdir(), 'banc-pro-stt-'));
-    for (const f of ['index.js', 'stt_moteur.js', 'stt_cout.js', 'stt_garde.js', 'plafond_heures.js', 'essai_heures.js']) copyFileSync(join(SRC, f), join(dossier, f));   // v1.33.0 : index.js importe aussi essai_heures.js
+    for (const f of ['index.js', 'stt_moteur.js', 'stt_cout.js', 'stt_garde.js', 'plafond_heures.js', 'essai_heures.js', 'stt_sante.js']) copyFileSync(join(SRC, f), join(dossier, f));   // v1.33.0 : index.js importe aussi essai_heures.js
     const src = readFileSync(join(SRC, fichierSrc), 'utf8');
     if (!src.includes(cible)) throw new Error('cible introuvable');
     writeFileSync(join(dossier, fichierSrc), src.replace(cible, remplacement));

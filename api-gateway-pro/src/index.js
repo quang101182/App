@@ -43,6 +43,7 @@
 
 import { APPS_STT, MAI_CLES, estPanneMai, compterSecondes, appDemandee, lireMoteur, etatMoteur, basculer, noterPanne, alerterPanne, cibleMai }
   from './stt_moteur.js';
+import { lireSante } from './stt_sante.js';
 import { refusTaille, refusCoupe, compterVolume, reprendre, etatGarde } from './stt_garde.js';   // v1.30.0
 import { lireHeures, refusHeures, ajouterHeures, etatAffiche, signalerRefus } from './plafond_heures.js';   // v1.31.0
 import { lireEssaiSec, refusEssai, ajouterEssai, etatEssai, LIMITE_ESSAI_SEC } from './essai_heures.js';   // v1.33.0 : plafond à vie de l'essai gratuit
@@ -1694,10 +1695,20 @@ export default {
 
       // v1.26.0 - interrupteur de moteur STT de SubWhisper Pro (onglet Moteurs du dashboard)
       if (path === '/admin/stt-engine' && (method === 'GET' || method === 'POST')) {
+        if (method === 'POST' && url.searchParams.get('reprendre') === '1') {
+          const corps = await request.json().catch(() => null);
+          const resultat = await reprendre(env.PRO_KV, corps?.coupure_id);
+          return json(resultat, resultat.ok ? 200 : 409);
+        }
         const app = appDemandee(url);
         if (!app) return json({ error: 'app inconnue', apps: Object.keys(APPS_STT) }, 400);
-        if (method === 'GET') return json({ ok: true, ...(await etatMoteur(env.PRO_KV, app)), garde: await etatGarde(env.PRO_KV) });
-        if (url.searchParams.get('reprendre') === '1') return json(await reprendre(env.PRO_KV));   // v1.30.0
+        if (method === 'GET') {
+          const moteur = await etatMoteur(env.PRO_KV, app);
+          const ms = Date.now();
+          const garde = await etatGarde(env.PRO_KV, ms, ['swp']);
+          const sante = await lireSante(env.PRO_KV, garde, ms);
+          return json({ ok: true, ...moteur, garde, sante });
+        }
         let corps = null; try { corps = await request.json(); } catch { /* 400 plus bas */ }
         const r = await basculer(env.PRO_KV, app, corps);
         return json(r.body, r.status);

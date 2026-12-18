@@ -1,0 +1,120 @@
+const PAGE_MAX = 1000, PAGES_MAX = 1000;
+async function listerToutesLesCles(kv, prefix) {
+  const cles = [];
+  let cursor;
+  for (let page = 0; page < PAGES_MAX; page++) {
+    const res = await kv.list({ prefix, limit: PAGE_MAX, cursor });
+    cles.push(...(res.keys || []));
+    if (res.list_complete || !res.cursor) return cles;
+    cursor = res.cursor;
+  }
+  throw new Error(`listerToutesLesCles(${prefix}) : plus de ${PAGES_MAX} pages, arrêt de sécurité`);
+}
+
+const TTL = 35 * 86400;
+const iso = ms => new Date(ms).toISOString();
+const fuseau = 'Europe/Paris';
+
+// Le succès porte aussi le volume. Une seule clé pour éviter 2 écritures désynchronisées.
+export async function inscrire(kv, evenement) {
+  const { at, id } = evenement;
+  try {
+    await kv.put(`sante:${at}:${id}`, '1', { expirationTtl: TTL, metadata: evenement });
+  } catch {
+    // Si seul le journal est indisponible, laisser un témoin indépendant du contrôle.
+    try { await kv.put(`perte:${at}:${id}`, '1', { expirationTtl: TTL }); } catch {}
+  }
+}
+
+export function bornes(ms) {
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone: fuseau });
+  const heure = new Intl.DateTimeFormat('fr-FR', { timeZone: fuseau, hour: '2-digit', hourCycle: 'h23' });
+  const jour = Date.parse(date.format(ms) + 'T00:00:00Z');
+  function minuit(n) {
+    const utc = jour + n * 86400000;
+    return iso(utc - Number(heure.formatToParts(utc).find(p => p.type === 'hour').value) * 3600000);
+  }
+  return {
+    '30min': { debut: iso(ms - 1800000), fin: iso(ms) },
+    aujourdhui: { debut: minuit(0), fin: minuit(1) },
+    hier: { debut: minuit(-1), fin: minuit(0) },
+  };
+}
+
+function vide() {
+  return { tentatives: 0, succes: 0, echecs_techniques: 0, quotas_fournisseur: 0,
+    indetermines: 0, refus_internes: {}, dernier_succes_at: null, derniere_erreur: null };
+}
+
+function ajouter(bilan, e) {
+  if (e.moteur) bilan.tentatives++;
+  if (e.issue === 'refus_interne') {
+    bilan.refus_internes[e.cause] = (bilan.refus_internes[e.cause] || 0) + 1;
+  } else bilan[e.issue]++;
+  if (e.issue === 'succes') {
+    if (!bilan.dernier_succes_at || e.at > bilan.dernier_succes_at) bilan.dernier_succes_at = e.at;
+  } else if (!bilan.derniere_erreur || e.at > bilan.derniere_erreur.at) {
+    bilan.derniere_erreur = { at: e.at, origine: e.moteur || 'interne',
+      statut_initial: e.statut_initial, cause: e.cause };
+  }
+}
+
+// Les clés ISO sont ordonnées. Chercher la première sans charger les 35 jours.
+async function premiere(kv, prefix) {
+  let cursor;
+  do {
+    const page = await kv.list({ prefix, limit: 1, cursor });
+    if (page.keys.length) return page.keys[0];
+    if (page.list_complete) return null;
+    if (!page.cursor || page.cursor === cursor) throw new Error('curseur KV');
+    cursor = page.cursor;
+  } while (cursor);
+}
+
+export async function lireSante(kv, garde, ms) {
+  const fenetres = bornes(ms);
+  const couverture = { depuis: null, etat: 'inconnue' };
+  const sante = { fuseau, fenetres, couverture, groupes: [], hors_perimetre: ['assemblyai'] };
+  const j = garde.jour_utc;
+  Object.assign(garde, { cumul_s: null, ecart_s: null, durees_absentes: null, durees_nulles: null,
+    qualite_collecte: 'degradee' });
+  try {
+    const [premier, perte] = await Promise.all([
+      premiere(kv, 'sante:'), premiere(kv, 'perte:' + j),
+    ]);
+    const compteur = garde.compteur_s; // cc:jour UTC, en secondes et non en appels
+    couverture.depuis = premier ? premier.metadata.at : null;
+    const groupes = new Map();
+    let degradee = false, dernier = 0, cumul = 0, absentes = 0, nulles = 0;
+    for (let t = Date.parse(fenetres.hier.debut.slice(0, 10)); t <= ms; t += 86400000) {
+      const cles = await listerToutesLesCles(kv, 'sante:' + iso(t).slice(0, 10));
+      for (const { metadata: e } of cles) {
+        if (e.at < fenetres.hier.debut || Date.parse(e.at) > ms) continue;
+        dernier = Math.max(dernier, Date.parse(e.at));
+        if (e.at.startsWith(j)) {
+          if (e.lecture_degradee) degradee = true;
+          if (e.issue === 'succes') {
+            if (e.duree_s === null) absentes++;
+            else if (e.duree_s === 0) nulles++;
+            else cumul += e.duree_s;
+          }
+        }
+        const cle = e.plateforme + ':' + e.moteur;
+        if (!groupes.has(cle)) groupes.set(cle, { plateforme: e.plateforme, moteur: e.moteur,
+          '30min': vide(), aujourdhui: vide(), hier: vide() });
+        for (const [nom, { debut, fin }] of Object.entries(fenetres)) {
+          if (e.at >= debut && e.at < fin) ajouter(groupes.get(cle)[nom], e);
+        }
+      }
+    }
+    sante.groupes = [...groupes.values()];
+    const silence = compteur > 0 && ms - dernier > 7200000;
+    if (compteur !== null && !silence && !perte) couverture.etat = 'observee';
+    const ecart = garde.compteur_s === null ? null : cumul - garde.compteur_s;
+    Object.assign(garde, { cumul_s: cumul, ecart_s: ecart, durees_absentes: absentes, durees_nulles: nulles });
+    if (!degradee && !silence && !perte && !absentes && ecart === 0) {
+      garde.qualite_collecte = 'observee';
+    }
+  } catch { /* résultat inconnu, sans remplacer le cumul par zéro */ }
+  return sante;
+}
