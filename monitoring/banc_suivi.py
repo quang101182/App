@@ -76,7 +76,7 @@ def run(view, matrix, loss):
     draw = ImageDraw.Draw(board)
     for i,k in enumerate('ab'):
         for w,x in [(412,0),(1400,836)]:
-            ref = ROOT.parents[1]/'dictokey'/(view+'-v2')/f'{w}-{k}.png'
+            ref = ROOT.parents[1]/'dictokey'/'conception'/'tdb'/(view+'-v2')/f'{w}-{k}.png'
             for j,img in enumerate([Image.open(ref),shots[w,k]]):
                 pos = x+j*(w+5), i*940
                 draw.text(pos,f'{k.upper()}    {w} px    '+['MAQUETTE','RENDU'][j],fill='white')
