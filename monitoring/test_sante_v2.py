@@ -15,6 +15,12 @@ HTML = (ROOT / 'v2.html').read_text('utf8')
 URL = 'https://simulation.invalid/v2.html'
 APIS = ['https://api-gateway'+suffix+'.quang101182.workers.dev/admin/stt-engine'+query
         for suffix, query in [('-dictokey',''), ('-dictokey-pc',''), ('-pro','?app=swp'), ('','?app=jarvis')]]
+DK = APIS[0].removesuffix('stt-engine')
+AZ, MON, OEM = EXTRA = [DK+path for path in ('azure-etat','monitoring?period=7d&advanced=1','firebase-stats?period=7d')]
+NOM = 'dictokey-stt-bench'
+POST = DK+'azure-rouvrir?res='+NOM
+EMPTY = [dict(ressources=[]),dict(errors=dict(recent=[]),summary=dict(transcribe=dict(top_langs={}))),
+         dict(aggregated=dict(attribution_v2617=dict(oem_kill_brand=[])))]
 CORS = {'Access-Control-Allow-Origin': '*'}
 NOW = '2026-12-18T16:30:00Z'
 
@@ -76,7 +82,7 @@ class Banc:
             if req.url == URL and req.is_navigation_request():
                 return r.fulfill(body=html, content_type='text/html; charset=utf-8')
             self.calls.append((req.method, req.url))
-            if req.url.split('&reprendre')[0].split('?reprendre')[0] not in APIS or not req.headers.get('authorization'):
+            if req.url.split('&reprendre')[0].split('?reprendre')[0] not in APIS+EXTRA+[POST] or not req.headers.get('authorization'):
                 self.errors.append('requête inattendue ou sans autorisation')
                 return r.abort()
             self.pending.append(r)
@@ -96,11 +102,11 @@ class Banc:
         routes, self.pending = self.pending, []
         return routes
 
-    def batch(self, lot, first=False):
+    def batch(self, lot, first=False, extra=EMPTY):
         if not first:
             self.loc('#relire').click()
-        routes = self.wait(4)
-        assert sorted((r.request.method,r.request.url) for r in routes) == sorted(('GET',u) for u in APIS)
+        routes = self.wait(7)
+        assert sorted((r.request.method,r.request.url) for r in routes) == sorted(('GET',u) for u in APIS+EXTRA)
         for i in sorted(range(4), key=lambda i: lot[i].get('lu') if 'data' in lot[i] else NOW):
             r = next(r for r in routes if r.request.url == APIS[i])
             self.p.clock.set_system_time(lot[i]['lu'] if 'data' in lot[i] else NOW)
@@ -109,6 +115,17 @@ class Banc:
             else:
                 r.abort()
             expect(self.loc('#etat'+str(i))).not_to_contain_text('Lecture en cours')
+        for j,(url,data) in enumerate(zip(EXTRA,extra)):
+            r = next(r for r in routes if r.request.url == url)
+            staggered = extra is EMPTY and all('data' in x and x['lu']<NOW for x in lot)
+            self.p.clock.set_system_time(f'2026-12-18T16:{27+j}:00Z' if staggered else NOW)
+            if data is None:
+                r.abort()
+            elif isinstance(data,int):
+                r.fulfill(status=data,json={},headers=CORS)
+            else:
+                r.fulfill(json=data,headers=CORS)
+            expect(self.loc('#info p').nth(j+1)).not_to_contain_text('Lecture en cours')
         if all(r.get('lu',NOW)<NOW and 'data' in r for r in lot):
             self.p.clock.set_system_time('2026-12-18T16:29:00Z')
             self.p.clock.fast_forward(60000)
@@ -155,6 +172,163 @@ class Banc:
     def close(self):
         assert not self.errors and not self.pending, (self.errors,self.calls)
         self.p.close()
+
+
+def sources(browser,size,lot):
+    absent = 'non fournie par cette version de la passerelle'
+    failure = 'indisponible (lecture en échec à 17:30)'
+    tr = dict(endpoint='transcribe',ts='2026-12-18T16:27:00Z')
+    local = dict(tr,status=429,code='daily_limit_exceeded')
+    tech = dict(tr,status=500,cause='http')
+    data = deepcopy(EMPTY)
+    az, mon, fb = data
+    cut = dict(nom=NOM,groupe='production',app='DictoKey (Android et PC)',niveau='coupe',at=tr['ts'])
+    az['ressources'] = [cut,dict(nom='test-coupe-stt',niveau='inconnu')]
+    fb['aggregated']['attribution_v2617']['oem_kill_brand'] = [dict(brand='Marque <A>', count=3)]
+    langs = dict(French=8,English=2,Spanish=1,German=1,Italian=1,Portuguese=1,Dutch=1,Russian=1)
+    mon['summary']['transcribe']['top_langs'] = langs
+    recent = mon['errors']['recent'] = [local,dict(tr,status=429,cause='limite_minute'),
+        dict(tr,status=429,cause='quota'),dict(tr,status=429),dict(tech,ts='2026-02-30T16:27:00Z'),
+        dict(tech,endpoint='autre'),dict(tech,ts='2026-12-18T16:00:00Z')]
+    selectors = ['#azure','#recent','#oem','#langues']
+
+    def check_failure(b):
+        for sel in selectors:
+            assert failure in b.loc(sel).inner_text(), 'erreur affichée comme vide'
+
+    def open_cut(b,answer):
+        b.loc('[data-az=ouvrir]').click()
+        r, = b.wait(1)
+        if r.request.method=='POST':
+            r.fulfill(status=503,json={},headers=CORS)
+            expect(b.loc('#relire')).to_be_enabled()
+            raise AssertionError('Rouvrir sans confirmation')
+        assert r.request.method=='GET' and r.request.url==AZ
+        r.fulfill(json=answer, headers=CORS)
+        expect(b.loc('#relire')).to_be_enabled()
+
+    def check_confirmation(b):
+        open_cut(b,az)
+        assert b.loc('[data-az=confirmer]').is_visible() and not b.pending, 'Rouvrir sans confirmation'
+        t=b.loc('#alertes').inner_text()
+        assert all(x in t for x in (NOM,'Production','Android et PC','dépense','17:27'))
+        geometry(b.p)
+
+    if size['width']==412:
+        for old,new,reason in [
+            ('raison||echec(at)',"raison||'aucune'",'erreur affichée comme vide'),
+            ("if(mode==='ouvrir'){","if(false){",'Rouvrir sans confirmation')]:
+            assert HTML.count(old)==1
+            bad=Banc(browser,size,HTML.replace(old,new))
+            bad.batch(lot,True,data if old.startswith('if(') else [503]*3)
+            bad.loc('#diagnostic summary').click()
+            bad.loc('#azure summary').click()
+            try:
+                (check_confirmation if old.startswith('if(') else check_failure)(bad)
+            except AssertionError as e:
+                assert str(e)==reason
+                print('ROUGE',reason)
+            else:
+                raise AssertionError('sabotage ignoré')
+            bad.close()
+
+    b=Banc(browser,size,HTML)
+    loc,p=b.loc,b.p
+    b.batch(lot,True)
+    assert 'v2-1.1.1' in loc('#lecture').inner_text()
+    assert not loc('#diagnostic[open]').count()
+    for sel in ['#info','#azure','#diagnostic']:
+        loc(sel+' summary').click()
+    for t in ('17:27','17:28','17:29'):
+        assert t in loc('#info').inner_text()
+    for sel in selectors:
+        assert 'aucune' in loc(sel).inner_text()
+    for value in (503,None,404,{}):
+        b.batch(lot,extra=[value]*3)
+        if value in (503,None):
+            check_failure(b)
+        else:
+            for sel in selectors:
+                assert absent in loc(sel).inner_text()
+        assert not loc('[data-az]').count()
+        geometry(p)
+    b.batch(lot,extra=[503,mon,{}])
+    assert failure in loc('#azure').inner_text() and absent in loc('#oem').inner_text()
+    assert 'quota fournisseur' in loc('#recent').inner_text() and 'Français' in loc('#langues').inner_text()
+    b.batch(lot,extra=data)
+    assert '2 états inconnus' in loc('#infoAzure').inner_text()
+    assert 'perso-stt-mai' in loc('#infoAzure').inner_text()
+    assert 'Marque <A> · 3' in loc('#oem').inner_text()
+    assert 'Français · 8 sur 16 · 50' in loc('#langues').inner_text()
+    assert 'Autres' not in loc('#langues .source').inner_text()
+    t=loc('#recent').inner_text()
+    assert 'date inconnue' in t and '17:27 Paris · autre · HTTP 500' in t
+    assert t.count('429')==2 and '429 (cause inconnue)' in t and 'quota fournisseur' in t
+    assert not loc('#alerteMon').count()
+    assert p.evaluate("document.querySelector('#alertes').getBoundingClientRect().bottom<=document.querySelector('#states').getBoundingClientRect().top")
+    assert loc('[data-az=ouvrir]').inner_text()=='Rouvrir'
+    check_confirmation(b)
+    loc('[data-az=annuler]').click()
+    assert not b.pending
+    open_cut(b,dict(ressources=[dict(cut,app='autre')]))
+    assert 'annulée' in loc('#alertes').inner_text() and not loc('[data-az=confirmer]').count()
+    b.batch(lot,extra=data)
+    for status in (503,200):
+        check_confirmation(b)
+        loc('[data-az=confirmer]').click()
+        r, = b.wait(1)
+        req=r.request
+        assert req.method=='POST' and req.url==POST and req.post_data is None
+        assert 'content-type' not in req.headers
+        r.fulfill(status=status,json=dict(ok=status==200),headers=CORS)
+        if status==503:
+            expect(loc('#alertes')).to_contain_text('échec de réouverture · HTTP 503')
+            continue
+        r, = b.wait(1)
+        assert r.request.url==AZ and r.request.method=='GET'
+        assert 'demande acceptée' in loc('#alertes').inner_text()
+        r.fulfill(json=dict(ressources=[dict(cut,niveau='inconnu')]),headers=CORS)
+        expect(loc('#alertes')).to_contain_text('demande acceptée, état inconnu')
+        assert not loc('[data-az],#states .red').count()
+        assert '3 états inconnus · surveillance Azure non prouvée' in loc('#infoAzure').inner_text()
+    az['ressources']=[dict(cut,at='invalide')]
+    langs['Japanese']=1
+    journal=[local]*19+[tech,dict(tech,ts='2026-12-18T16:25:00Z')]
+    recent[:]=journal[:20]
+    b.batch(lot,extra=data)
+    assert 'Autres · 2 sur 17' in loc('#langues').inner_text()
+    assert not loc('[data-az],#states .red').count()
+    t=loc('#recent').inner_text()
+    assert t.count('HTTP 500')==1 and '17:25' not in t and 'la liste peut être incomplète' in t
+    assert loc('#alerteMon').count()==1
+    geometry(p)
+    recent[:]=([local]*20+[tech])[:20]
+    langs.clear()
+    langs['French']=0
+    b.batch(lot,extra=data)
+    t=loc('#recent').inner_text()
+    assert 'aucune erreur hors quota parmi les 20 dernières' in t and 'la liste peut être incomplète' in t
+    assert '%' not in loc('#langues').inner_text()
+    recent[:]=[dict(tr,cause='reseau'),dict(tr,cause='reponse_inexploitable')]
+    az['ressources']=[dict(cut,niveau='alerte'),dict(cut,nom='perso-stt-mai',groupe='personnel',niveau='ok')]
+    del mon['summary']
+    b.batch(lot,extra=data)
+    assert 'Alerte le' in loc('#alertes').inner_text() and 'Personnel' in loc('#azure').inner_text()
+    assert absent in loc('#langues').inner_text() and 'réponse inexploitable' in loc('#recent').inner_text()
+    assert loc('#alerteMon').count()==1 and 'réseau' in loc('#alerteMon').inner_text()
+    for state in ('cassé','coupé'):
+        modified=deepcopy(lot)
+        d=modified[0]['data']
+        if state=='coupé':
+            d['garde']['coupe']=dict(at=tr['ts'],heures=21)
+        else:
+            d['sante']['groupes'][0]['moteur']=d['engine']
+            modified[0]['data']=next(mutations(d))[0]
+        b.batch(modified,extra=data)
+        assert loc('#etat0 .state').inner_text()==state and not loc('#alerteMon').count()
+    geometry(p)
+    b.close()
+    print(size['width'],'sources OK · vide, 404, champ absent, réseau, 503, données, 20/21, confirmation, POST et relecture')
 
 
 def run(browser, w, h, shots):
@@ -264,6 +438,7 @@ def run(browser, w, h, shots):
             expect(loc('#etat2')).to_contain_text('lu il y a 16 min')
             assert len(b.calls) == before
         b.close()
+    sources(browser,size,ref.evaluate("exemple('a')"))
     ref.close()
     print(w,'OK 7 mutations, âge 16 min, débordements 0, erreurs JS 0, hors passerelles 0')
 
