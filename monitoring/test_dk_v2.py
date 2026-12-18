@@ -228,7 +228,7 @@ def run(browser, w, h, k, shots):
     for s in (*expected.get(k,('Transcription opérationnelle','Surveiller · parcours d’activation','1 échec')),
               'au total · bulle · 30 j UTC','indisponible · 28 j clos' if k=='c' else '54 / 122 · 44,26 % · 28 j clos'):
         assert s in loc('#verdict').inner_text(),loc('#verdict').inner_text()
-    assert 'v2-1.8.0' in loc('#date').inner_text()
+    assert 'v2-1.8.1' in loc('#date').inner_text()
     assert 'accès privé' in loc('#reads').text_content()
     assert not loc('dialog a[href="monitoring-v2.html#dk"]').count()   # v2-1.7.2 : bascule, plus d'accès à l'ancien écran
     assert not loc('#scenario').count()

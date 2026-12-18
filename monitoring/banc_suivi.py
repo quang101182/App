@@ -136,7 +136,7 @@ def check(browser,view,matrix,loss,w,h,shots):
         values = [loc('#'+s).inner_text().strip() for s in ('level','reason','action','number')]
         assert values[0]==LEVELS[level] and title in values[1] and action in values[2] and n==values[3],values
         assert loc('#verdict').get_attribute('data-cause')==cause
-        assert 'v2-1.8.0' in loc('#date').inner_text()
+        assert 'v2-1.8.1' in loc('#date').inner_text()
         assert 'simulé' not in loc('#suivi').text_content()
         assert loc('#reads .line').count()==len(responses)
         assert all('18:4' in s for s in loc('#reads .line').all_text_contents())

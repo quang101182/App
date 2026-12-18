@@ -152,7 +152,7 @@ def check(browser, width, shop, html=HTML, capture=False):
         assert loc(".etsy-kpis").count() == int(present), "garde onglet"
         if present:
             text = loc("#etsy").inner_text()
-            assert shop["boutique"] in text and "v2-1.8.0" in text
+            assert shop["boutique"] in text and "v2-1.8.1" in text
             for key, value in zip(("visites","commandes","favoris","paniers"), loc(".etsy-kpis b").all_inner_texts(), strict=True):
                 assert value == str(shop.get(key, "indisponible")), (key, value)
             geometry(page, "#etsy, #etsy *")
