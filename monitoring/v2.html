@@ -2066,7 +2066,7 @@ const block=(id,title,content,hint='')=>fold(title+(hint?`<small>${hint}</small>
 const dest=(label,target='#st')=>`<a class="link" href="${target}">${label} ↗</a>`
 const esc=safeText
 const contact=o=>fold('Contact privé','<p>'+o.contact+'</p>')
-const date=(v,short=false)=>Number.isFinite(Date.parse(v))?new Date(v).toLocaleDateString('fr-FR',
+const date=(v,short=false)=>v!=null&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleDateString('fr-FR',
   {timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',year:short?'2-digit':'numeric'}):off
 const stamp=v=>date(v,true)===off?off:date(v,true)+' '+heure(v)
 const isoFr=s=>dateFr(s)+'/'+s.slice(0,4)
@@ -2113,7 +2113,7 @@ function refresh(force=true){
     const result=s.key.startsWith('engine-')?await sante.moteur(s.app,force):
       await (s.app&&!token?null:lire(s,token))
     if(lot!==revision)return
-    rows.set(s.key,result||resultat(s,false))
+    rows.set(s.key,result?{...result,nom:s.nom}:resultat(s,false))
     render()
   })
   render()
@@ -2139,7 +2139,8 @@ function fermer(){
 }
 function render(){
   const all=[...rows.values()],n=all.filter(r=>r.donnees).length
-  const count=n+' / '+all.filter(r=>r.attendue).length
+  const launched=all.filter(r=>r.attendue).length
+  const count=launched?n+' / '+launched:off
   const issues=[]
   const b=state('engine-'+id)
   let note=''
@@ -2160,12 +2161,12 @@ function render(){
   const {heading,value,caption,extra,blocks,open}=screen
   $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.4.0'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
-    <div id="number" class="${entier(value)||value===count?'':'absent'}">${value}</div><span>${caption}</span></div>
+    <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
     <strong id="level"><i class="dot ${level===3?'bad':level===2?'off':''}"></i> ${states[level]}</strong>
     <p id="reason">${title}</p><div id="action">${next}</div>
     ${issues.length>1?jump('Autres alertes · '+(issues.length-1),'sources'):''}${screen.note||''}</div>`
-  $('#access').textContent=(id==='dkpc'?'Fraîcheur des sources':count+' sources lues · détail')+' ↗'
+  $('#access').textContent=(id==='dkpc'?'Fraîcheur des sources':launched?count+' sources lues · détail':'Accès indisponible')+' ↗'
   $('#health').innerHTML=dest(extra)
   $('#reads').innerHTML='<small>Réceptions · Paris</small>'+issues.slice(1).map(([,t,a])=>'<p>'+t+'</p>'+a).join('')+
     all.map(r=>line(r.nom,r.date?'Lue le '+stamp(r.date):r.etat==='attente'?'En attente':!r.attendue?'Accès indisponible':off+' · '+stamp(r.tentative))).join('')+
@@ -2173,9 +2174,15 @@ function render(){
   const rest=$('#rest')
   const signature=all.map(r=>r.etat).join()
   if(choix!==open||rest.dataset.version!==signature){
+    // Une lecture secondaire terminée ne doit pas refermer une fiche consultée.
+    const ouverts=choix===open?[...rest.querySelectorAll('details')].filter(el=>el.open):null
+    const identite=el=>el.id||el.closest('.block').id+'-'+[...el.closest('.block').querySelectorAll('details')].indexOf(el)
+    const ids=ouverts&&new Set(ouverts.map(identite))
     rest.innerHTML=blocks
     rest.dataset.version=n
-    $('#'+open).open=true
+    if(ids){
+      for(const el of rest.querySelectorAll('details'))el.open=ids.has(identite(el))
+    }else $('#'+open).open=true
     choix=open
   }
 }
@@ -2207,7 +2214,8 @@ function pro(issues,note){
     contact:esc(c.email),test:swpIsTest(c.email),revoked:c.revoked,
     created:date(c.created,true),last:stamp(c.lastUsed),
     checked:c.lsStatusCheckedAt===null?'Jamais':stamp(c.lsStatusCheckedAt),
-    pending:!Number.isFinite(Date.parse(c.lsStatusCheckedAt))||c.lsStatusAssumed===true,
+    pending:!Number.isFinite(Date.parse(c.lsStatusCheckedAt))||
+      (c.plan==='pro'&&(!c.lsStatus||c.lsStatus==='active'&&c.lsStatusAssumed!==false)),
     paid:c.plan==='pro'&&c.lsStatus==='active'&&c.lsStatusAssumed===false,
     end:c.endsAt?'Fin déclarée le '+date(c.endsAt,true):'Expiration · '+date(c.expiresAt,true)
   }))
@@ -2216,7 +2224,8 @@ function pro(issues,note){
   const confirmed=active?.filter(o=>o.paid&&!o.pending).length
   const share=!S?missing('swp'):pending.length?confirmed+' / '+active.length+' · à confirmer':ratio(confirmed,active.length)
   if(pending?.length)issues.push([1,'Vérification Polar manquante',jump('Suivre la procédure manuelle','manual'),'Polar'])
-  const generated=Number.isFinite(Date.parse(S?.generatedAt))?heure(S.generatedAt):off
+  const generated=!Number.isFinite(Date.parse(S?.generatedAt))?off:
+    paris(S.generatedAt)===paris(Date.now())?heure(S.generatedAt):stamp(S.generatedAt)
   const fiche=o=>box('Clé créée le '+o.created,line('Dernier usage · Paris',o.last)+
     line('Vérification Polar · Paris',o.checked)+contact(o))
   const manual=fold('Procédure manuelle Polar','<p>Faire vérifier les statuts par un administrateur avec la commande suivante.</p><code>POST /admin/swp/sync-polar-status</code><p>Relire les clés après synchronisation.</p>','manual')
@@ -2280,12 +2289,16 @@ function acquisition(issues){
   const W=data('leads'),history=data('past')&&previous(data('past'))
   const list=data('dl')&&versions(data('dl'))
   const total=list?sum(list.map(o=>o.n)):null
+  const taken=history?.taken_at
+  const snapshot=history&&isoFr(history.date)+(Number.isFinite(Date.parse(taken))&&utc(taken)===history.date?
+    ' à '+new Date(taken).toISOString().slice(11,16):'')
   const delta=history&&total!=null?total-history.public_total:null
   const valid=n=>W&&entier(n)&&n<=W.total
   const waiting=valid(W?.awaiting)?W.awaiting:null
   const types=objet(W?.by_type)&&Object.values(W.by_type).every(entier)?Object.entries(W.by_type):null
   const conflict=types&&sum(Object.values(W.by_type))>W.total
   if(waiting)issues.push([3,waiting+' demande'+(waiting>1?'s':'')+' sans réponse',jump('Répondre','queue'),'Demandes'])
+  if(W&&(!types||!valid(W.acks_sent)))issues.push([2,'Dossiers incomplets',jump('Contrôler les dossiers','ondine'),'Demandes'])
   if(W&&waiting===null)issues.push([2,'Attente inconnue',jump('Contrôler les dossiers','ondine'),'Demandes'])
   if(conflict||delta<0)issues.push([1,conflict?'Ventilation incohérente':'Recul des récupérations',jump('Examiner le détail','ondine'),conflict?'Demandes':'GitHub'])
   if(W?.total===0&&delta===0)issues.push([2,'Aucun dossier ni nouvelle récupération nette',jump('Examiner le relevé Ondine','ondine'),'Demandes et GitHub'])
@@ -2294,13 +2307,13 @@ function acquisition(issues){
   const counter=k=>data(k)?.total??missing(k)
   const pages=grid(...sites.map(([slug,name,url,unit])=>box(name,'<p>'+unit+' · intention</p>'+dest(url,'https://'+url)+
     (slug==='dk'?dest('Canaux Android','#dk'):'')+
-    fold('Compteurs · cumul',line('Visites',counter('visit'+slug))+line('Clics',counter('click'+slug))))))
+    fold('Compteurs · cumul',line('Visites',counter('visit'+slug))+line('Clics · tous boutons',counter('click'+slug))))))
   const labels=new Map(Object.entries({early:'Accès',custom:'Sur mesure',support:'Soutien',formation:'Formation',other:'Autre'}))
   const dossiers=!W?empty('Dossiers','leads'):box('Dossiers valides · cumul à '+time('leads'),line('Total',W.total)+line('Accusés automatiques',valid(W.acks_sent)?W.acks_sent:null)+
     (types?types.map(([k,n])=>line(labels.get(k)||'Autre · '+esc(k),n)).join(''):'<p>Ventilation inconnue</p>')+(conflict?'<p>Conflit de ventilation</p>':''))
   const downloads=!list?empty('GitHub','dl'):box('Récupérations publiques · '+total,
     `<p>${list.length} versions · ${sum(list.map(o=>o.files))} fichiers EXE et ZIP depuis le 02/08/2026 UTC inclus</p>`+
-    (history?line('Depuis le '+isoFr(history.date)+' UTC',(delta>0?'+':'')+delta):line('Variation · historique',missing('past')))+
+    (history?line('Depuis le '+snapshot+' UTC',(delta>0?'+':'')+delta):line('Variation · historique',missing('past')))+
     (list.length?fold('Versions publiques','<div id="versions">'+pagination(list)+'</div>'):''))
   return {heading:'Demandes sans réponse',value:waiting??missing('leads'),caption:'File Ondine · '+time('leads')+' Paris',
     normal:'Compteurs lus et file vide.',cause:'Demandes et compteurs',action:jump('Vérifier les destinations','pages'),

@@ -60,7 +60,7 @@ def fixture(view, k):
     out[GH] = [dict(tag_name='v1.'+str(2-i),draft=False,prerelease=False,published_at='2026-'+day+'T12:00Z',
                     assets=[dict(id=2*i+j,name='demo.'+['exe','zip'][j],download_count=n) for j,n in enumerate(counts)])
                for i,(day,counts) in enumerate([('12-10',[30,7]),('10-25',[45,12]),('08-02',[43])])]
-    out[PAST] = dict(snapshots=[dict(date='2026-12-17',public_total=137 if k=='d' else 132)])
+    out[PAST] = dict(snapshots=[dict(date='2026-12-17',taken_at='2026-12-17T23:59Z',public_total=137 if k=='d' else 132)])
     return out
 
 
@@ -91,6 +91,7 @@ def check(browser,view,matrix,loss,w,h,shots):
     p.add_init_script("if(location.protocol==='https:')for(const k of ['dkpc','swp','admin','st'])localStorage.setItem('monitoring_'+k+'_token',crypto.randomUUID())")
     errors, unexpected, calls, held = [], [], [], []
     p.on('pageerror',lambda e: errors.append(str(e)))
+    p.on('console',lambda m: errors.append(m.text) if m.type=='error' else None)
     loc,js = p.locator,p.evaluate
     target = URL+'#'+('dkpc' if view=='pc' else view)
     delay = None
@@ -138,6 +139,8 @@ def check(browser,view,matrix,loss,w,h,shots):
         assert 'v2-1.4.0' in loc('#date').inner_text()
         assert 'simulé' not in loc('#suivi').text_content()
         assert loc('#reads .line').count()==len(responses)
+        assert all('18:4' in s for s in loc('#reads .line').all_text_contents())
+        assert loc('#suivi details[open]').count()==1
         if view!='pc':
             nbad = sum(v is None or bool(isinstance(v,dict) and v.get('erreurs')) for v in responses.values())
             assert f'{len(responses)-nbad} / {len(responses)}' in loc('#access').inner_text()
@@ -179,6 +182,7 @@ def check(browser,view,matrix,loss,w,h,shots):
             assert 'Vitrine en panne' not in body
         if view=='acq':
             assert 'caisse' not in body.lower() and 'Résultats' not in body
+            assert '23:59 UTC' in body
             assert '137' in body and '3 versions · 5 fichiers' in body
             assert ('UTC0' if k=='d' else 'UTC+5') in body
             assert loc('#pages .line span:last-child').all_text_contents()==['23']*7+['Indisponible' if k=='c' else '23']
@@ -208,6 +212,58 @@ def check(browser,view,matrix,loss,w,h,shots):
             sabotage(loss,'textContent','0',unavailable)
         js("document.querySelectorAll('#suivi details').forEach(e=>e.open=true)")
         geometry()
+        js("document.querySelectorAll('#suivi details').forEach(e=>e.open=false)")
     assert not errors and not unexpected,(errors,unexpected)
     print(w,'4 états, 0 débordement, 0 erreur JS, 0 requête hors simulation')
+    if w==412:
+        # Relance pendant une lecture lente, puis livraison de l'ancienne réponse.
+        delay={'pc':L,'swp':S,'acq':W}[view]
+        responses=fixture(view,'a')
+        calls.clear()
+        loc('#reload').click()
+        p.wait_for_function("document.querySelectorAll('#reads .line').length && [...document.querySelectorAll('#reads .line')].filter(e=>e.textContent.includes('En attente')).length===1")
+        assert 'en attente' in loc('#reason').inner_text() and sorted(calls)==sorted(responses)
+        slow,=held
+        old=fixture(view,'b' if view!='pc' else 'c')[delay]
+        delay=None
+        calls.clear()
+        loc('#reload').click()
+        ready()
+        send(slow,old)
+        js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
+        verify(matrix[0])
+        if view=='acq':
+            for past in [None,dict(snapshots=[dict(date='2026-12-18',public_total=137)])]:
+                responses[PAST]=past
+                calls.clear()
+                loc('#reload').click()
+                ready()
+                assert 'Variation · historiqueIndisponible' in loc('#ondine').text_content()
+                assert '137' in loc('#ondine').text_content()
+                assert loc('#verdict').get_attribute('data-cause')=='Historique Ondine'
+            loc('#ondine>summary').click()
+            loc('#ondine details summary').click()
+            loc('#versions button').last.click()
+            assert 'v1.0' in loc('#versions').inner_text()
+            print('Historique absent et jour même, pagination OK')
+        else:
+            calls.clear()
+            responses={u:None for u in APIS+EXTRA+COUTS}
+            shared=APIS[1 if view=='pc' else 2]
+            responses[shared]=engine(False)
+            loc('#health a').click()
+            p.wait_for_function("!document.querySelector('#st').hidden && !document.querySelector('#relire').disabled")
+            assert sorted(calls)==sorted(responses),(calls,unexpected)
+            responses=fixture(view,'a')
+            cached=responses.pop(shared)
+            calls.clear()
+            p.clock.set_fixed_time(NOW+timedelta(minutes=2))
+            js("location.hash='"+target.split('#')[1]+"'")
+            ready()
+            responses[shared]=cached
+            assert '18:42' in loc('#reads').text_content() and '18:44' in loc('#reads').text_content()
+            verify(matrix[0])
+            print('Santé, 11 lectures puis réutilisation à +2 min')
+        print('Attente et réponse tardive OK')
+    assert not errors and not unexpected,(errors,unexpected)
     p.close()
