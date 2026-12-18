@@ -501,10 +501,12 @@ async function compterGroq(env, copieReq, copieResp, proKey, plan) {
   try { const fd = await copieReq.formData(); modele = String(fd.get('model') || ''); fichier = fd.get('file'); } catch { /* illisible */ }
   let sec = Number(j && j.duration) || 0;
   if (!sec && fichier && typeof fichier.arrayBuffer === 'function') sec = dureeWav(await fichier.arrayBuffer());
+  // v1.33.0 - le compteur de l'essai gratuit passe EN PREMIER et ne jette jamais (essai_heures.js) : un échec d'un
+  // compteur de coût ou de volume (plus bas) ne doit pas laisser une durée d'essai sans comptage.
+  await ajouterEssai(env.PRO_KV, proKey, sec, plan);
   await compterCout(env.PRO_KV, 'swp', moteurGroq(modele), sec);
   await compterVolume(env.PRO_KV, sec, (t) => telegramPanne(env, t));
   await ajouterHeures(env.PRO_KV, proKey, sec);   // v1.31.0
-  await ajouterEssai(env.PRO_KV, proKey, sec, plan);   // v1.33.0 : plafond à vie de l'essai gratuit (sans effet pour les autres plans)
 }
 
 async function proxyAssemblyAI(request, env) {
