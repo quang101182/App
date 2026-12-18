@@ -250,7 +250,10 @@ def run(browser, w, h, k, shots):
         sabotage('#verdict small:last-child','textContent','1ʳᵉ dictée · 0 · 28 j clos',missing)
     if k=='a':
         assert 'Réécriture76' in loc('#usage').text_content()
-        assert '3 / ' in loc('#subs').text_content()
+        count=sum(d['createdAt'][:7]==jour(0)[:7] and d['createdAt'][:10]<=jour(1)
+                  for d in data['devices']['devices'][:36])
+        assert f'3 / {count}' in loc('#subs').text_content()
+        print(w,'estimation mensuelle',3,count)
         assert '1 / 1' in loc('#subs').text_content()
         assert '24 / 89' in loc('#subs').text_content()
         assert '291' in loc('#play').text_content()
@@ -317,10 +320,24 @@ def run(browser, w, h, k, shots):
         assert '32 résultats' in loc('#matches').inner_text()
         loc('#reset').click()
         assert '36 résultats' in loc('#matches').inner_text()
+        devices=data['devices']
+        data['devices']=dict(ok=False)
+        refresh()
+        assert loc('#count').inner_text()=='Indisponible'
+        assert 'Intervenir' in loc('#verdict').inner_text()
+        loc('#verdict button').click()
+        loc('#dev0 .identity').wait_for()
+        assert 'Sans champ6 / 60' in loc('#dev0').text_content()
+        data['devices']=devices
         data['insertions']['par_modele']={}
         refresh()
         assert '7 échecs' in loc('#metric').inner_text()
         assert 'ModèleIndisponible' in loc('#diagnosis').text_content()
+        data[FB+'7d']=donnees()['firebase-stats']
+        data[FB+'7d']['errors']={'top_countries':'indisponible'}
+        refresh()
+        assert 'France19' not in loc('#usage').text_content()
+        assert 'app_remove4 utilisateurs' in loc('#subs').text_content()
         data['insertions']['total']+=1
         data['stt-engine']['garde']['coupe']=dict(at=now.isoformat(),heures=20,seuilHeures=20)
         refresh()

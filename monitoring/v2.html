@@ -1373,7 +1373,7 @@ function specs(){
 }
 const get=k=>records.get(k)?.donnees
 const stamp=k=>records.get(k)?.date
-const errors=v=>Object.values(v?.errors||{}).some(Boolean)
+const errors=v=>Object.values(v?.errors||{}).some(Boolean)||!!v?.aggregated?.error
 const stale=k=>Date.now()-stamp(k)>=900000
 function state(r){
   const v=r.donnees,k=r.source
@@ -1416,6 +1416,10 @@ function request(spec){
   r.pending=(async()=>{
     const result=r.attendue?await lire({...spec,valide:v=>objet(v)&&spec.valide(v),status:s=>r.denied=[401,403].includes(s)},token):resultat(spec,false)
     if(records!==lot||lot.get(key)!==r)return
+    if(spec.app&&jeton('dk')!==token){
+      refresh()
+      return
+    }
     Object.assign(r,result)
     if(r.date)lastOK.set(key,r.date)
     return r.donnees
@@ -1578,7 +1582,7 @@ function device(d){
     <small>${d.ghost?'Fantôme présumé · ':''}${d.age==null?'Date inconnue':date(d.r.lastSeen)+' Paris'} · ${d.welcome?'Bienvenue J'+d.j+'/7':d.last??'Droit inconnu'}${d.kv!==d.last?' · enregistré '+d.kv:''}</small>
     ${f?`<span class="badge">⚠ ${f} échec${f>1?'s':''} déclaré${f>1?'s':''} · 30 j UTC</span>`:
     '<small class="hint">'+(total(d)==null?'Bulle · indisponible':total(d)?'Bulle · '+total(d)+' déclarations · 30 j UTC':'Bulle · aucune déclaration sur 30 j UTC')+'</small>'}
-    </summary><div class="body">${opened.has(d.i)?detail(d):''}</div></details>`
+    </summary><div class="body"></div></details>`
 }
 const checked=()=>all('#filters :checked').map(x=>x.value)
 function filtering(){
@@ -1592,7 +1596,7 @@ function tally(){
 }
 function listing(reset=true){
   revision++
-  if(!get("dev"))return
+  if(!get('dev')&&!data.devices.length)return
   if(reset) page=0
   const list=filtering(),pages=Math.ceil(list.length/12)
   page=Math.min(page,Math.max(0,pages-1))
@@ -1618,6 +1622,7 @@ function listing(reset=true){
 }
 function turn(n){page+=n;listing(false);go('devices')}
 function remember(){
+  if(!$('#filters input'))return
   try{localStorage.monitoring_tier_filters=JSON.stringify(Object.fromEntries(offers.map(o=>[o.toLowerCase(),checked().includes(o)])))}catch{}
 }
 function resetOffers(){
@@ -1627,7 +1632,7 @@ function resetOffers(){
 }
 function clearSearch(){$('#q').value='';resetOffers()}
 function showDevice(i){
-  if(!get('dev')){go('sources');return}
+  if(!data.devices[i]){go('sources');return}
   if(data.devices[i].ghost)$('#filters input:last-of-type[value="Fantômes"]').checked=true
   clearSearch()
   page=Math.floor(filtering().findIndex(d=>d.i===i)/12)
@@ -1651,6 +1656,10 @@ function park(){
     $('#list').textContent=na
     $('#matches').textContent=''
     $('#pages').replaceChildren()
+    if(data.devices.length){
+      listing(false)
+      $('#matches').textContent+=' · insertions seules'
+    }
     return
   }
   $('#filters').innerHTML=[...offers,'Fantômes'].map((o,i)=>`<label class="chip"><input type="checkbox" value="${o}" ${selected.includes(o)?'checked':''}>${o} ${i===3?data.devices.filter(d=>d.ghost).length:list.filter(d=>d.offer===o).length}</label>`).join('')
@@ -1698,7 +1707,7 @@ function path(v){
 const funKey=n=>+n===28?'fun':'fun'+n
 function funnel(n){
   const v=get(funKey(n)),values=path(v)
-  if(!values)return absent
+  if(!values)return v?'<p>Étapes indisponibles ou incohérentes</p>':absent
   const [base,ok]=values
   const channels=[...groups(v.funnels.premiere_dictee)].filter(([name])=>name!=='RESERVED_TOTAL').sort((a,b)=>b[1][0]-a[1][0])
   return '<p>'+closed(n)+' · 1er lancement → 1ʳᵉ dictée</p>'+line('Utilisateurs · total GA4',ratio(ok,base))+bar(ok,base)+
@@ -1824,7 +1833,7 @@ function journal(v){
 }
 function receipts(v){
   return (v.ecritures.filter(e=>/google/i.test(e.source)).map(e=>line(esc(e.date??na)+' · '+(e.estime===true?'estimé':e.estime===false?'confirmé':'statut inconnu'),
-    Number.isFinite(e.montant)&&(!e.devise||e.devise==='EUR')?e.montant.toLocaleString('fr-FR',{style:'currency',currency:'EUR'}):na)).join('')||'Aucune ligne reçue')+
+    Number.isFinite(e.montant)&&(e.devise??e.currency??'EUR')==='EUR'?e.montant.toLocaleString('fr-FR',{style:'currency',currency:'EUR'}):na)).join('')||'Aucune ligne reçue')+
     '<small>Lecture le '+date(stamp('receipts'))+' Paris. Actualité non établie.</small>'
 }
 function subscriptions(){
@@ -1863,7 +1872,9 @@ function channels(){
     '<a class="link" href="monitoring-v2.html#acq">Acquisition · DictoKey ↗</a>'
 }
 function render(){
+  const ids=new Set(data?.devices.filter(d=>opened.has(d.i)).map(d=>d.id))
   data={devices:devices()}
+  opened=new Set(data.devices.filter(d=>ids.has(d.id)).map(d=>d.i))
   header()
   park()
   const expanded=new Set(all('#rest details[open]').map(el=>el.querySelector('summary').textContent))
