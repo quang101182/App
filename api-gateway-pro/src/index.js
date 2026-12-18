@@ -43,11 +43,11 @@
 
 import { APPS_STT, MAI_CLES, estPanneMai, compterSecondes, appDemandee, lireMoteur, etatMoteur, basculer, noterPanne, alerterPanne, cibleMai }
   from './stt_moteur.js';
-import { lireSante, suivre } from './stt_sante.js';
+import { lireSante, suivre, texteExploitable } from './stt_sante.js';
 import { refusTaille, refusCoupe, compterVolume, reprendre, etatGarde } from './stt_garde.js';   // v1.30.0
 import { lireHeures, refusHeures, ajouterHeures, etatAffiche, signalerRefus } from './plafond_heures.js';   // v1.31.0
 import { lireEssaiSec, refusEssai, ajouterEssai, etatEssai, LIMITE_ESSAI_SEC } from './essai_heures.js';   // v1.33.0 : plafond à vie de l'essai gratuit
-import { compterCout, moteurGroq, dureeWav, lireCouts } from './stt_cout.js';   // v1.29.0 (P8) : cout des transcriptions
+import { compterCout, moteurGroq, dureeWav, jourParis, lireCouts } from './stt_cout.js';   // v1.29.0 (P8) : cout des transcriptions
 
 // v1.33.0 (2026-12-18) - Pack 30 jours sans renouvellement + essai gratuit SANS carte (décision de Quang du 18/12/2026).
 //   Le produit ne vend plus d'abonnement à essai de 14 jours avec carte. Désormais : un PACK à 30 jours, achat
@@ -74,7 +74,8 @@ import { compterCout, moteurGroq, dureeWav, lireCouts } from './stt_cout.js';   
 //   Numérotation : la 1.32.0 est livrée à part (compteurs /api/visit et /api/click, non touchés ici).
 // Historique de version (1.32.0, livrée à part) : 1.32.0 (18/12/2026) : /api/visit et /api/click (GET) exposent `erreurs` (sections illisibles) au lieu de rendre 0 en silence ; champs existants inchangés (lot L0 du tableau de bord). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
 // v1.34.0 (18/12/2026) - Santé MAI et Groq, garde Pro et reprise par identifiant de coupure.
-const VERSION = '1.34.0';   // 1.33.0 (18/12/2026) : pack 30 jours sans renouvellement + essai gratuit sans carte (plan `try`, POST /api/trial, plafond a vie de 600 s d'audio). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
+// v1.35.0 (18/12/2026) - Provenance et couverture des coûts STT par jour de Paris.
+const VERSION = '1.35.0';   // 1.33.0 (18/12/2026) : pack 30 jours sans renouvellement + essai gratuit sans carte (plan `try`, POST /api/trial, plafond a vie de 600 s d'audio). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
 // 1.29.0 (06/10/2026) : cout des transcriptions par moteur (P8) -- un evenement KV par transcription MAI ou Groq (aucune perte en parallele), GET /admin/stt-cout lu par le dashboard (onglet Moteurs). Module src/stt_cout.js (copie identique de la gateway principale). Aucun changement de reponse pour l'app. 1.28.0 (05/10/2026) : /config liste les NOMS de cles (1 list au lieu de 5 lectures de valeurs). 1.27.0 (05/10/2026) : alerte panne MAI seulement a la 2e panne en < 10 min (l'app reessaie 3 fois depuis v1.4.1 ; un 520 isole alertait pour rien). 1.26.0 (03/10/2026) : MAI-Transcribe-2 pour SubWhisper Pro -- POST /api/mai (quota transcription, decompte sur succes), GET /api/stt-engine?app=swp, GET|POST /admin/stt-engine?app=swp (interrupteur au dashboard, defaut groq), alerte Telegram <= 1/h sur VRAIE panne, AUCUNE bascule auto. Module src/stt_moteur.js (copie de la gateway principale).
 // v1.25.3 (2026-10-01) - API Polar : version EPINGLEE (en-tete Polar-Version).
 //   Polar versionne son API par trimestre depuis le 01/10/2026 ; sans en-tete, un appel suit la
@@ -436,6 +437,25 @@ async function gardeAudio(request, env, trace) {
   return r ? json(r.corps, r.statut) : null;
 }
 
+function daterCout(trace) {
+  try {
+    trace.instant = Date.now();
+    trace.jour = jourParis(0, trace.instant);
+  } catch {}
+}
+
+async function coutStt(kv, app, trace, j, moteur, sec, { wav, inconnu } = {}) {
+  try {
+    if (trace.initial !== 200) return;
+    const duree = sec > 0 ? (wav ? 'wav' : 'mesuree') : 'absente';
+    await compterCout(kv, app, moteur, sec, undefined, trace.instant, {
+      producteur: 'swp', jour: trace.jour, duree,
+      source_prix: sec > 0 ? 'bareme' : 'aucun',
+      sans_texte: !texteExploitable(trace.moteur, j), modele_inconnu: !!inconnu,
+    });
+  } catch {}
+}
+
 async function proxyMai(request, env, ctx, proKey, plan, trace) {
   const garde = await gardeAudio(request, env, trace);
   if (garde) return garde;
@@ -472,14 +492,15 @@ async function proxyMai(request, env, ctx, proKey, plan, trace) {
   } else if (resp.ok) {
     // v1.29.0 (P8) : + cout par moteur (evenement unique par transcription, voir stt_cout.js)
     const copie = resp.clone();
+    daterCout(trace);
     trace.lecture = copie.json();
     ctx.waitUntil(trace.lecture.then((j) => Promise.all([
       compterSecondes(env.PRO_KV, app, j && j.durationMilliseconds),
-      compterCout(env.PRO_KV, app, 'mai2', (Number(j && j.durationMilliseconds) || 0) / 1000),
+      coutStt(env.PRO_KV, app, trace, j, 'mai2', Number(j?.durationMilliseconds) / 1000),
       compterVolume(env.PRO_KV, (Number(j && j.durationMilliseconds) || 0) / 1000, (t) => telegramPanne(env, t)),
       ajouterHeures(env.PRO_KV, proKey, (Number(j && j.durationMilliseconds) || 0) / 1000),   // v1.31.0
       ajouterEssai(env.PRO_KV, proKey, (Number(j && j.durationMilliseconds) || 0) / 1000, plan),   // v1.33.0 : plafond à vie de l'essai gratuit (sans effet pour les autres plans)
-    ])).catch(() => {}));
+    ]), () => coutStt(env.PRO_KV, app, trace, null, 'mai2', 0)).catch(() => {}));
   }
   return new Response(resp.body, {
     status: resp.status,
@@ -509,8 +530,9 @@ async function proxyGroq(request, env, ctx, proKey, plan, trace) {
   trace.reseau = false;
   trace.initial = resp.status;
   if (resp.ok && ctx) {
+    daterCout(trace);
     trace.lecture = resp.clone().json();
-    ctx.waitUntil(compterGroq(env, copieReq, trace.lecture, proKey, plan).catch(() => {}));
+    ctx.waitUntil(compterGroq(env, copieReq, trace, proKey, plan).catch(() => {}));
   }
   else if (copieReq.body) copieReq.body.cancel().catch(() => {});   // copie inutile : liberee tout de suite
   return new Response(resp.body, {
@@ -520,16 +542,17 @@ async function proxyGroq(request, env, ctx, proKey, plan, trace) {
 }
 
 // v1.29.0 (P8) - duree lue dans la reponse (verbose_json, ce que demande l'app), sinon dans l'en-tete du WAV
-async function compterGroq(env, copieReq, lecture, proKey, plan) {
+async function compterGroq(env, copieReq, trace, proKey, plan) {
   let j = null, modele = '', fichier = null;
-  try { j = await lecture; } catch { /* format texte */ }
+  try { j = await trace.lecture; } catch { /* format texte */ }
   try { const fd = await copieReq.formData(); modele = String(fd.get('model') || ''); fichier = fd.get('file'); } catch { /* illisible */ }
   let sec = Number(j && j.duration) || 0;
+  const mesure = sec > 0;
   if (!sec && fichier && typeof fichier.arrayBuffer === 'function') sec = dureeWav(await fichier.arrayBuffer());
   // v1.33.0 - le compteur de l'essai gratuit passe EN PREMIER et ne jette jamais (essai_heures.js) : un échec d'un
   // compteur de coût ou de volume (plus bas) ne doit pas laisser une durée d'essai sans comptage.
   await ajouterEssai(env.PRO_KV, proKey, sec, plan);
-  await compterCout(env.PRO_KV, 'swp', moteurGroq(modele), sec);
+  await coutStt(env.PRO_KV, 'swp', trace, j, moteurGroq(modele), sec, { wav: !mesure, inconnu: !modele });
   await compterVolume(env.PRO_KV, sec, (t) => telegramPanne(env, t));
   await ajouterHeures(env.PRO_KV, proKey, sec);   // v1.31.0
 }
@@ -1740,7 +1763,11 @@ export default {
 
       // v1.29.0 (P8) - cout des transcriptions de SubWhisper Pro, par jour (Paris) et par moteur
       if (path === '/admin/stt-cout' && method === 'GET') {
-        return json(await lireCouts(env.PRO_KV, ['swp']));
+        return json(await lireCouts(env.PRO_KV, ['swp'], Date.now(), {
+          producteurs: { swp: 'swp' },
+          appSante: () => 'swp',
+          facturable: e => !!e.moteur && e.statut_initial === 200 && ['succes', 'indetermines'].includes(e.issue),
+        }));
       }
 
       // Set API key

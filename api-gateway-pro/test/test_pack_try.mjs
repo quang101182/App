@@ -626,10 +626,10 @@ async function batterie(worker) {
     return { ok: o1.plafond_mensuel === null && o1.packs === 1 && o1.tries === 1 && o1.payers_confirmed === 1
       && o2.plafond_mensuel === 'on' && o2.packs === 1 && o2.payers_confirmed === 1, info: `plafond=${o1.plafond_mensuel} packs=${o1.packs} tries=${o1.tries} payers=${o1.payers_confirmed}` };
   });
-  await cas('/health annonce 1.34.0', async () => {
+  await cas('/health annonce 1.35.0', async () => {
     const env = makeEnv();
     const h = await appeler(worker, env, '/health', { methode: 'GET' });
-    return { ok: h.json?.version === '1.34.0', info: h.json?.version };
+    return { ok: h.json?.version === '1.35.0', info: h.json?.version };
   });
   return r;
 }
@@ -722,7 +722,7 @@ const DOIT_ROUGIR = [
   '/config : clé try → trial', '/config : clé pack → pack',
   'admin/pro/create plan try', 'admin/pro/create pro + lsStatus pack',
   'admin/cfg/set accepte les 2 noms', 'admin/cfg/set : le plafond_mensuel posé par la route', 'admin/cfg/set refuse tout autre nom', 'admin/cfg/set : valeur vide',
-  'admin/swp/overview : plafond_mensuel', '/health annonce 1.34.0',
+  'admin/swp/overview : plafond_mensuel', '/health annonce 1.35.0',
 ];
 const DOIT_RESTER_VERT = [
   'plafond essai : 599 s → passe', 'plafond essai : une clé PRO ne écrit jamais',
@@ -735,7 +735,7 @@ const DOIT_RESTER_VERT = [
 let echecs = 0;
 const afficher = (nom, ok, detail) => { if (!ok) echecs++; console.log(`  ${ok ? 'OK   ' : 'ECHEC'} ${nom}${detail ? `  — ${detail}` : ''}`); };
 
-console.log('v1.34.0 (src/index.js) — comportements attendus');
+console.log('v1.35.0 (src/index.js) — comportements attendus');
 const actuel = (await import('../src/index.js')).default;
 const courants = await batterie(actuel);
 for (const [nom, ok, detail] of courants) afficher(nom, ok, detail);

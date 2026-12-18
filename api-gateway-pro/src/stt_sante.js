@@ -33,6 +33,11 @@ export function suivre(ctx, kv, trace, reponse) {
   return reponse;
 }
 
+export function texteExploitable(moteur, j) {
+  const texte = moteur === 'mai2' ? j?.combinedPhrases?.[0]?.text : j?.text;
+  return typeof texte === 'string' && texte.trim().length > 0;
+}
+
 async function journaliser(kv, trace, reponse) {
   try {
     let statut = null;
@@ -42,8 +47,7 @@ async function journaliser(kv, trace, reponse) {
     let j;
     try { j = await trace.lecture; } catch { /* JSON illisible */ }
     const mai = moteur === 'mai2';
-    const texte = mai ? j?.combinedPhrases?.[0]?.text : j?.text;
-    const succes = typeof texte === 'string' && texte.trim().length > 0;
+    const succes = texteExploitable(moteur, j);
     const duree = mai ? (Number.isFinite(j?.durationMilliseconds) ? j.durationMilliseconds / 1000 : null) : j?.duration;
     let issue = 'indetermines', cause = 'reponse_inexploitable';
     if (refus) { issue = 'refus_interne'; cause = refus; }
@@ -55,7 +59,7 @@ async function journaliser(kv, trace, reponse) {
     } else if (!moteur) cause = 'passerelle';
     else if (initial >= 400) cause = 'http';
     const evenement = {
-      id: crypto.randomUUID(), at: iso(Date.now()), plateforme: 'swp', moteur, issue, cause,
+      id: crypto.randomUUID(), at: iso(trace.instant ?? Date.now()), jour: trace.jour, plateforme: 'swp', moteur, issue, cause,
       statut_initial: moteur ? initial : statut, lecture_degradee: !!trace.lecture_degradee,
     };
     if (succes) evenement.duree_s = Number.isFinite(duree) && duree >= 0 ? duree : null;
