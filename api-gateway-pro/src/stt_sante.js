@@ -26,6 +26,44 @@ export async function inscrire(kv, evenement) {
   }
 }
 
+// La promesse du relais est rendue telle quelle. La lecture JSON est celle
+// de la copie des compteurs, sans nouvelle branche du flux ni repli WAV.
+export function suivre(ctx, kv, trace, reponse) {
+  try { ctx.waitUntil(journaliser(kv, trace, reponse)); } catch {}
+  return reponse;
+}
+
+async function journaliser(kv, trace, reponse) {
+  try {
+    let statut = null;
+    try { statut = (await reponse).status; } catch { /* rejet transmis au client */ }
+    const { moteur = null, initial = null, reseau } = trace;
+    const refus = trace.storyVoice ? (statut === 429 ? 'limite_minute' : 'authentification') : trace.refus;
+    let j;
+    try { j = await trace.lecture; } catch { /* JSON illisible */ }
+    const mai = moteur === 'mai2';
+    const texte = mai ? j?.combinedPhrases?.[0]?.text : j?.text;
+    const succes = typeof texte === 'string' && texte.trim().length > 0;
+    const duree = mai ? (Number.isFinite(j?.durationMilliseconds) ? j.durationMilliseconds / 1000 : null) : j?.duration;
+    let issue = 'indetermines', cause = 'reponse_inexploitable';
+    if (refus) { issue = 'refus_interne'; cause = refus; }
+    else if (succes) { issue = 'succes'; cause = null; }
+    else if (initial === 429) { issue = 'quotas_fournisseur'; cause = 'quota'; }
+    else if (reseau || initial >= 500 || initial === 408) {
+      issue = 'echecs_techniques';
+      cause = reseau ? 'reseau' : 'http';
+    } else if (!moteur) cause = 'passerelle';
+    else if (initial >= 400) cause = 'http';
+    const evenement = {
+      id: crypto.randomUUID(), at: iso(Date.now()), plateforme: 'swp', moteur, issue, cause,
+      statut_initial: moteur ? initial : statut, lecture_degradee: !!trace.lecture_degradee,
+    };
+    if (succes) evenement.duree_s = Number.isFinite(duree) && duree >= 0 ? duree : null;
+    await inscrire(kv, evenement);
+  } catch { /* aucune panne de collecte ne remonte au relais */ }
+}
+
+// À 00 h UTC, Paris est déjà dans le même jour civil, avant le changement d'heure.
 export function bornes(ms) {
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: fuseau });
   const heure = new Intl.DateTimeFormat('fr-FR', { timeZone: fuseau, hour: '2-digit', hourCycle: 'h23' });

@@ -187,7 +187,7 @@ await mutation('defaut force a mai2 (le deploiement basculerait les clients paya
 await mutation('/api/mai soumis au quota des TRADUCTIONS', 'index.js',
   "path === '/api/groq' || path === '/api/mai' ||", "path === '/api/groq' ||", 'plafond de transcriptions atteint -> 429, Azure jamais appele');
 await mutation('/api/mai sans decompte sur succes', 'index.js',
-  "return relayerEtCompter(proxyMai(request, env, ctx, proKey, proData.plan), proKey, 'transcription', env, ctx);", 'return proxyMai(request, env, ctx, proKey, proData.plan);',   // v1.33.0 : proxyMai reçoit le plan (plafond de l'essai gratuit)
+  "const rep = relayerEtCompter(proxyMai(request, env, ctx, proKey, proData.plan, trace), proKey, 'transcription', env, ctx);", 'const rep = proxyMai(request, env, ctx, proKey, proData.plan, trace);',   // v1.33.0 : proxyMai reçoit le plan (plafond de l'essai gratuit)
   'succes = 1 transcription comptee (comme Groq)');
 await mutation('alerte des la 1re panne (sans recidive)', 'index.js',
   'if (!(await noterPanne(env.PRO_KV, app, status, message))) return;', 'await noterPanne(env.PRO_KV, app, status, message);',
