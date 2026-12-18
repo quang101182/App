@@ -388,10 +388,12 @@ a.link{display:inline-flex;align-items:center}
 #etsy .etsy-row:before{display:none}
 #etsy .q:before{content:'＋ ';color:var(--gold)}
 #etsy [open]>.etsy-row .q:before{content:'− '}
-.etsy-row span:nth-last-child(-n+2){text-align:right;font-family:Atelier1,monospace}
+.etsy-row>span:nth-last-child(-n+2){text-align:right;font-family:Atelier1,monospace}
 .etsy-vend{width:100%;table-layout:fixed;text-align:left}
 .etsy-vend td,.etsy-vend th{border-bottom:1px solid var(--line);padding:7px 0}
 @media(max-width:700px){
+ #etsy-resume{font-size:14px;gap:6px;padding:12px 9px}
+ #etsy-resume svg{width:18px}
  .etsy-res{grid-template-columns:1fr}
  .etsy-kpi .v{float:right;font-size:18px}
  .etsy-kpi .l{display:inline-block}
@@ -2612,31 +2614,10 @@ function renderEtsyShop(resume) {
     ? 'Relevé du '+jm(e.releve)+(heureReleve ? ' à '+heureReleve[1] : '') : 'Relevé non daté';
   const stale = vieux ? '<strong class="fault">Relevé à refaire</strong>' : '';
   const p = e.pub || {};
-  const k = (l,v,n) => `<div class="card"><small>${l}</small><b>${safeText(v)}</b><small>${safeText(n ?? '')}</small></div>`;
-  const indicateur = v => Number.isFinite(v) ? nb(v) : 'indisponible';
-  const kpis = '<h2>Activité</h2><div class="etsy-kpis">'
-    + k('Visites',indicateur(e.visites),e.periode)
-    + k('Commandes',indicateur(e.commandes),Number.isFinite(e.commandesPub) ? 'dont '+nb(e.commandesPub)+' via la pub' : '')
-    + k('Favoris',indicateur(e.favoris))
-    + k('Paniers abandonnés',indicateur(e.paniers))+'</div>';
-  const comparable = Number.isFinite(p.coutParVente) && Number.isFinite(p.marge);
-  const rentable = comparable && p.coutParVente <= p.marge;
-  const pub = [
-    Number.isFinite(p.coutParVente) && '≈ '+eur(p.coutParVente)+' par vente.',
-    Number.isFinite(p.marge) && 'Marge ≈ '+eur(p.marge)+'.',
-    comparable && (rentable ? 'La publicité paie.' : 'La publicité ne paie pas encore.'),
-    p.plafond && 'Plafond '+safeText(p.plafond)+'.',
-    Number.isFinite(p.affichages) && nb(p.affichages)+' affichages.',
-    Number.isFinite(p.clics) && nb(p.clics)+' clics.',
-    safeText(p.periodeClics || '')
-  ].filter(Boolean).join(' ');
-  const pubLine = pub ? '<h2>Publicité</h2><p class="etsy-pub'+(rentable?' ok':'')+'">'+pub+'</p>' : '';
-  const sources = e.sources ? '<p>Sources des visites · '+safeText(e.sources)+'</p>' : '';
-  const points = Array.isArray(e.points) ? e.points.filter(Boolean).map(x =>
-    `<p class="${new Date(x.date+'T23:59:00') < Date.now() ? 'note' : ''}"><b>${jm(x.date)}</b> · ${safeText(x.quoi ?? '')}</p>`).join('') : '';
-  const liens = Array.isArray(e.liens) ? e.liens.filter(l => /^https?:\/\//i.test(l?.url)).map(l =>
-    `<a href="${safeText(l.url)}" target="_blank" rel="noopener noreferrer">${safeText(l.nom || l.url)} ↗</a>`).join('') : '';
-  let soldeGlobal = '—';
+  const ligneAccueil = solde => `<a id="etsy-resume" class="card" href="#etsy">
+    <span>Boutique Etsy · Solde global <b>${solde}</b></span>
+    <small title="${date}">${releve && Number.isFinite(+releve) ? jm(e.releve) : 'Non daté'}</small>
+    ${vieux ? '<strong class="fault" title="Relevé à refaire" aria-label="Relevé à refaire">⚠</strong>' : ''}${arrow}</a>`;
   // v2.75.0 (13/12/2026) — bilan : demandé par Quang (« une ligne par vente, chronologique, frais et pub séparés, moins les
   // prélèvements prévus ; simple, pas une usine à gaz »), conception validée en trio Codex + Gemini (3 tours).
   // Tout est recalculé ici depuis e.bilan.lignes : en-tête, fil et totaux ne peuvent pas se contredire.
@@ -2651,7 +2632,7 @@ function renderEtsyShop(resume) {
     const cls = v => v < 0 ? 'neg' : v > 0 ? 'pos' : '';
     const etsy = somme(['etsy', 'pub', 'fiches']), hors = somme(['hors']), lanc = somme(['depart']);
     const solde = r2(etsy + hors + lanc);
-    soldeGlobal = sg(solde);
+    if (resume) return ligneAccueil(sg(solde));
     const ventes = B.filter(x => x.type === 'etsy');
     const fiches = r2(B.filter(x => x.type === 'fiches').reduce((a, x) => a + (x.frais || 0), 0));
     const pubT = r2(B.filter(x => x.type === 'pub').reduce((a, x) => a + (x.pub || 0), 0));
@@ -2691,7 +2672,31 @@ function renderEtsyShop(resume) {
       : '';
     bilanHtml = '<h2>Bilan</h2>'+head+alerte+'<details class="ventes"><summary>Détail des ventes</summary>'+fil+'</details>'+vend;
   }
-  if (resume) return `<a id="etsy-resume" class="card" href="#etsy"><span>Boutique Etsy · Solde global <b>${soldeGlobal}</b></span><small>${date}</small>${stale}${arrow}</a>`;
+  if (resume) return ligneAccueil('—');
+  const k = (l,v,n) => `<div class="card"><small>${l}</small><b>${safeText(v)}</b><small>${safeText(n ?? '')}</small></div>`;
+  const indicateur = v => Number.isFinite(v) ? nb(v) : 'indisponible';
+  const kpis = '<h2>Activité</h2><div class="etsy-kpis">'
+    + k('Visites',indicateur(e.visites),e.periode)
+    + k('Commandes',indicateur(e.commandes),Number.isFinite(e.commandesPub) ? 'dont '+nb(e.commandesPub)+' via la pub' : '')
+    + k('Favoris',indicateur(e.favoris))
+    + k('Paniers abandonnés',indicateur(e.paniers))+'</div>';
+  const comparable = Number.isFinite(p.coutParVente) && Number.isFinite(p.marge);
+  const rentable = comparable && p.coutParVente <= p.marge;
+  const pub = [
+    Number.isFinite(p.coutParVente) && '≈ '+eur(p.coutParVente)+' par vente.',
+    Number.isFinite(p.marge) && 'Marge ≈ '+eur(p.marge)+'.',
+    comparable && (rentable ? 'La publicité paie.' : 'La publicité ne paie pas encore.'),
+    p.plafond && 'Plafond '+safeText(p.plafond)+'.',
+    Number.isFinite(p.affichages) && nb(p.affichages)+' affichages.',
+    Number.isFinite(p.clics) && nb(p.clics)+' clics.',
+    safeText(p.periodeClics || '')
+  ].filter(Boolean).join(' ');
+  const pubLine = pub ? '<h2>Publicité</h2><p class="etsy-pub'+(rentable?' ok':'')+'">'+pub+'</p>' : '';
+  const sources = e.sources ? '<p>Sources des visites · '+safeText(e.sources)+'</p>' : '';
+  const points = Array.isArray(e.points) ? e.points.filter(Boolean).map(x =>
+    `<p class="${new Date(x.date+'T23:59:00') < Date.now() ? 'note' : ''}"><b>${jm(x.date)}</b> · ${safeText(x.quoi ?? '')}</p>`).join('') : '';
+  const liens = Array.isArray(e.liens) ? e.liens.filter(l => /^https?:\/\//i.test(l?.url)).map(l =>
+    `<a href="${safeText(l.url)}" target="_blank" rel="noopener noreferrer">${safeText(l.nom || l.url)} ↗</a>`).join('') : '';
   return `<header class="row"><h1>Boutique Etsy</h1><small>v2-1.8.0</small></header>
     <p>${safeText(e.boutique)}${e.ouverte ? ' · ouverte le '+jm(e.ouverte) : ''}</p>
     <p class="note">${date} ${stale}${vieux ? ' · Actualiser les statistiques et la publicité Etsy dans le relais.' : ''}</p>`
