@@ -45,11 +45,13 @@
 
 import { APPS_STT, MAI_CLES, estPanneMai, compterSecondes, appDemandee, lireMoteur, etatMoteur, basculer, noterPanne, alerterPanne, cibleMai }
   from './stt_moteur.js';   // v1.64 : interrupteur de moteur de transcription par app + relais MAI
+import { lireSante, suivre } from './stt_sante.js';
 import { compterCout, coutGemini, moteurGroq, dureeWav, lireCouts } from './stt_cout.js';   // v1.75 (P8) : coût des transcriptions
 
 // v1.50 — route /api/glm → z.ai (Zhipu GLM, OpenAI-compatible). Cerveau swappable Jarvis (glm-4-plus).
 const SCOPED_EL_MAX = 4000;   // v1.78 (17/12) : 1500 -> 4000 requetes/jour (2 fabrications Gemini en parallele : Obon complet + 3 armees, 592 pieces)
-const VERSION = '1.78';   // 1.78 (17/12/2026) : plafond du jeton ElevenLabs restreint 1500 -> 4000 requetes/jour. 1.77 (17/12/2026) : jeton RESTREINT a ElevenLabs (secret ELEVENLABS_SCOPED_SECRET) pour l'executant Gemini -- valable sur /api/elevenlabs/* SEULEMENT, plafond SCOPED_EL_MAX requetes par jour (Paris) en KV, refuse partout ailleurs (il n'est pas dans wsSecrets). Le borner limite la perte s'il fuyait chez Google. 1.76 (09/11) : POST /api/fal-queue -- file d'attente fal (deposer une demande, lire son etat / son resultat) pour les generations longues (video) que fal.run synchrone perdait en 524 au bout de 100 s ; /api/fal inchangee. 1.75 (06/10) : cout des transcriptions par app et par moteur (P8) -- un evenement KV par transcription (aucune perte en parallele), jours clos consolides, GET /admin/stt-cout lu par le dashboard (onglet Moteurs). Routes generiques /api/groq|openai|openrouter|gemini comptees quand elles transcrivent ; app = X-Stt-App > origine whisper.se7enai.com > autre. Module src/stt_cout.js (copie identique dans les 4 passerelles). 1.74 (05/10) : 1.74 (05/10) : cles d'API en cache memoire 60 s par isolat + lectures KV > 1 s tracees ('#kv-lent') -- GROQ_KEY a 5 s au datacenter CDG. 1.73 (05/10) : /config liste les NOMS de cles (1 list au lieu de 17 lectures) -- key:GROQ_KEY se lisait en 5,08 s au datacenter CDG ; journal de mesure 1.71-1.72 retire. 1.72 (05/10) : [config-timing] detaille chaque lecture lente et chaque test YouTube. 1.71 (05/10) : journal [config-timing] (auth / config / colo) pour la lenteur mobile. 1.70 (05/10) : /config rapide (lectures KV en parallele, test YouTube borne a 1,5 s, t_ms dans la reponse) -- 5,1 s depuis le reseau mobile faisait passer la LED GWY de SubWhisper au rouge. 1.69 (05/10) : alerte panne MAI seulement a la 2e panne en < 10 min (un 520 isole rattrape par le reessai alertait pour rien). 1.68 (03/10) : app `jarvis` (menu restreint MAI / Groq, defaut Groq) dans l'interrupteur du dashboard ; X-Stt-App: jarvis impute ses pannes et ses secondes a part. 1.67 (03/10) : secondes MAI facturees comptees par app (jour + mois), lues au dashboard. 1.66 (03/10) : seuls 5xx/401/403/429/reseau comptent comme panne MAI (un 400 = la requete, pas MAI). 1.65 (03/10) : /admin/stt-engine accepte aussi DASH_STT_TOKEN (jeton du dashboard, limite a cette route). 1.64 (03/10) : MAI-Transcribe-2 pour le sous-titrage -- POST /api/mai (relais Azure, compteur 60/min), GET /api/stt-engine?app=, GET|POST /admin/stt-engine?app= (interrupteur PAR APP pilote au dashboard), alerte Telegram <= 1/h sur panne MAI, AUCUNE bascule auto. Module src/stt_moteur.js.
+const VERSION = '1.79';   // 1.79 (18/12/2026) : santé des transcriptions par app et moteur, garde non prise en charge dans GET /admin/stt-engine.
+                         // 1.78 (17/12/2026) : plafond du jeton ElevenLabs restreint 1500 -> 4000 requetes/jour. 1.77 (17/12/2026) : jeton RESTREINT a ElevenLabs (secret ELEVENLABS_SCOPED_SECRET) pour l'executant Gemini -- valable sur /api/elevenlabs/* SEULEMENT, plafond SCOPED_EL_MAX requetes par jour (Paris) en KV, refuse partout ailleurs (il n'est pas dans wsSecrets). Le borner limite la perte s'il fuyait chez Google. 1.76 (09/11) : POST /api/fal-queue -- file d'attente fal (deposer une demande, lire son etat / son resultat) pour les generations longues (video) que fal.run synchrone perdait en 524 au bout de 100 s ; /api/fal inchangee. 1.75 (06/10) : cout des transcriptions par app et par moteur (P8) -- un evenement KV par transcription (aucune perte en parallele), jours clos consolides, GET /admin/stt-cout lu par le dashboard (onglet Moteurs). Routes generiques /api/groq|openai|openrouter|gemini comptees quand elles transcrivent ; app = X-Stt-App > origine whisper.se7enai.com > autre. Module src/stt_cout.js (copie identique dans les 4 passerelles). 1.74 (05/10) : 1.74 (05/10) : cles d'API en cache memoire 60 s par isolat + lectures KV > 1 s tracees ('#kv-lent') -- GROQ_KEY a 5 s au datacenter CDG. 1.73 (05/10) : /config liste les NOMS de cles (1 list au lieu de 17 lectures) -- key:GROQ_KEY se lisait en 5,08 s au datacenter CDG ; journal de mesure 1.71-1.72 retire. 1.72 (05/10) : [config-timing] detaille chaque lecture lente et chaque test YouTube. 1.71 (05/10) : journal [config-timing] (auth / config / colo) pour la lenteur mobile. 1.70 (05/10) : /config rapide (lectures KV en parallele, test YouTube borne a 1,5 s, t_ms dans la reponse) -- 5,1 s depuis le reseau mobile faisait passer la LED GWY de SubWhisper au rouge. 1.69 (05/10) : alerte panne MAI seulement a la 2e panne en < 10 min (un 520 isole rattrape par le reessai alertait pour rien). 1.68 (03/10) : app `jarvis` (menu restreint MAI / Groq, defaut Groq) dans l'interrupteur du dashboard ; X-Stt-App: jarvis impute ses pannes et ses secondes a part. 1.67 (03/10) : secondes MAI facturees comptees par app (jour + mois), lues au dashboard. 1.66 (03/10) : seuls 5xx/401/403/429/reseau comptent comme panne MAI (un 400 = la requete, pas MAI). 1.65 (03/10) : /admin/stt-engine accepte aussi DASH_STT_TOKEN (jeton du dashboard, limite a cette route). 1.64 (03/10) : MAI-Transcribe-2 pour le sous-titrage -- POST /api/mai (relais Azure, compteur 60/min), GET /api/stt-engine?app=, GET|POST /admin/stt-engine?app= (interrupteur PAR APP pilote au dashboard), alerte Telegram <= 1/h sur panne MAI, AUCUNE bascule auto. Module src/stt_moteur.js.
 //    // 1.63 (27/09) : retrait de la route DELETE ElevenLabs de la 1.62 -- inutile (voix de la bibliotheque utilisables sans ajout)
 // v1.59 (21/09/2026) — runSoldeWatch : sondes de SOLDE pour deepseek, moonshot-kimi, runpod, piapi
 // (les 4 fournisseurs rechargeables, jusque-la angles morts du cost watch). Voir la fonction.
@@ -127,14 +129,16 @@ export default {
   // et journalise meme les 500 — c'est justement la qu'on veut une trace.
   async fetch(request, env, ctx) {
     const t0 = Date.now();
+    const trace = {};
     let res;
     try {
-      res = await handleFetch(request, env, ctx);
+      res = await handleFetch(request, env, ctx, trace);
     } catch (err) {
       console.error('[gateway] unhandled (wrapper)', err);
       res = jsonResponse({ error: 'internal server error' }, 500);
     }
     try { logCall(env, ctx, request, res, t0); } catch (e) { /* jamais bloquer sur le journal */ }
+    if (trace.route) suivre(ctx, env.GATEWAY_KV, trace, res.status);
     return res;
   },
 
@@ -206,7 +210,7 @@ function logCall(env, ctx, request, res, t0) {
   }));
 }
 
-async function handleFetch(request, env, ctx) {
+async function handleFetch(request, env, ctx, trace) {
   {
     const url    = new URL(request.url);
     const method = request.method.toUpperCase();
@@ -314,7 +318,13 @@ async function handleFetch(request, env, ctx) {
         if (rlErr) return rlErr;
         const app = appDemandee(url);
         if (!app) return jsonResponse({ error: 'app inconnue', apps: Object.keys(APPS_STT) }, 400);
-        if (method === 'GET') return jsonResponse({ ok: true, ...(await etatMoteur(env.GATEWAY_KV, app)) }, 200, { 'Cache-Control': 'no-store' });
+        if (method === 'GET') {
+          const moteur = await etatMoteur(env.GATEWAY_KV, app);
+          const garde = { prise_en_charge: false, reprise_possible: false, portee: [],
+            raison: 'aucun coupe-circuit de volume sur cette passerelle' };
+          const sante = await lireSante(env.GATEWAY_KV, APPS_COUT);
+          return jsonResponse({ ok: true, ...moteur, garde, sante }, 200, { 'Cache-Control': 'no-store' });
+        }
         let corps = null; try { corps = await request.json(); } catch { /* corps invalide -> 400 plus bas */ }
         const r = await basculer(env.GATEWAY_KV, app, corps);
         return jsonResponse(r.body, r.status);
@@ -342,25 +352,37 @@ async function handleFetch(request, env, ctx) {
 
       // ── API routes ────────────────────────────────────────────────────────
       if (method === 'POST' && path.startsWith('/api/')) {
-        // Auth check (async — constant-time comparison)
+        // Même périmètre avant les refus et au relais. Aucun accès KV pour préparer le journal.
+        const mai = path === '/api/mai';
+        trace.route = mai ? 'mai2' : routeStt(request, path);
+        if (trace.route) {
+          const h = (request.headers.get('X-Stt-App') || '').toLowerCase();
+          const entete = Object.hasOwn(APPS_STT, h);
+          trace.plateforme = mai ? (entete ? h : 'soustitrage') : appStt(request);
+          trace.attribution = entete ? 'entete' : trace.plateforme === 'soustitrage' && !mai ? 'origine' : 'defaut';
+        }
         const authErr = await checkBearer(request, wsSecrets(env), 'WORKER_SECRET', env);
-        if (authErr) return authErr;
+        if (authErr) { trace.refus = 'authentification'; return authErr; }
 
         // Rate limit (fire-and-forget counter update)
         const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
         const manga = (request.headers.get('User-Agent') || '').startsWith('manga-studio/');     // v1.60
-        const mai   = path === '/api/mai';                                                         // v1.64
-        const rlErr = await checkRateLimit(env, ctx, mai ? 'mai' : (manga ? 'mgs' : 'api'), ip,
+        const categorie = mai ? 'mai' : (manga ? 'mgs' : 'api');
+        const rlErr = await checkRateLimit(env, ctx, categorie, ip,
                                            mai ? RL_MAI_MAX : (manga ? RL_MANGA_MAX : RL_API_MAX));
-        if (rlErr) return rlErr;
+        if (rlErr) {
+          trace.refus = 'limite_minute';
+          trace.categorie = categorie;
+          return rlErr;
+        }
 
         // Dispatch to the right upstream
         // v1.75 (P8) : les 4 routes qui peuvent transcrire passent par avecCoutStt (comptage du coût, sans effet sur la réponse)
-        if (path.startsWith('/api/gemini'))   return await avecCoutStt(request, env, ctx, path, () => proxyGemini(request, env, path));
+        if (path.startsWith('/api/gemini'))   return await avecCoutStt(request, env, ctx, trace, () => proxyGemini(request, env, path, trace));
         if (path.startsWith('/api/gcptts'))   return await proxyGcpTts(request, env, path);
-        if (path === '/api/groq')             return await avecCoutStt(request, env, ctx, path, () => proxyGroq(request, env));
+        if (path === '/api/groq')             return await avecCoutStt(request, env, ctx, trace, () => proxyGroq(request, env, trace));
         if (path === '/api/tavily')           return await proxyTavily(request, env);
-        if (path === '/api/openai')           return await avecCoutStt(request, env, ctx, path, () => proxyOpenai(request, env));
+        if (path === '/api/openai')           return await avecCoutStt(request, env, ctx, trace, () => proxyOpenai(request, env, trace));
         if (path === '/api/fal')              return await proxyFal(request, env);
         if (path === '/api/fal-queue')        return await proxyFalQueue(request, env);
         if (path === '/api/deepl')            return await proxyDeepl(request, env);
@@ -368,10 +390,10 @@ async function handleFetch(request, env, ctx) {
         if (path === '/api/deepseek')         return await proxyDeepSeek(request, env);
         if (path === '/api/mistral')          return await proxyMistral(request, env);
         if (path === '/api/kimi')             return await proxyMoonshot(request, env);
-        if (path === '/api/openrouter')       return await avecCoutStt(request, env, ctx, path, () => proxyOpenRouter(request, env));
+        if (path === '/api/openrouter')       return await avecCoutStt(request, env, ctx, trace, () => proxyOpenRouter(request, env, trace));
         if (path === '/api/glm')              return await proxyGLM(request, env);
         if (path === '/api/azure')            return await proxyAzure(request, env, url);
-        if (path === '/api/mai')              return await proxyMai(request, env, ctx);
+        if (path === '/api/mai')              return await proxyMai(request, env, ctx, trace);
         if (path.startsWith('/api/claude'))   return await proxyClaude(request, env, path);
         if (path.startsWith('/api/deepgram')) return await proxyDeepgram(request, env, path);
         if (path.startsWith('/api/elevenlabs')) return await proxyElevenlabs(request, env, path);
@@ -500,8 +522,9 @@ async function handleConfig(env) {
  * Default path: /v1beta/models/gemini-pro:generateContent
  * Auth: ?key=GEMINI_KEY appended to upstream URL.
  */
-async function proxyGemini(request, env, path) {
+async function proxyGemini(request, env, path, trace) {
   const apiKey = await resolveKey(env, 'GEMINI_KEY');
+  if (!apiKey) trace.refus = 'configuration';
   if (!apiKey) return jsonResponse({ error: 'GEMINI_KEY not configured' }, 503);
 
   // Extract the sub-path after /api/gemini (may be empty or e.g. /v1beta/models/gemini-3.6-flash:generateContent)
@@ -509,7 +532,7 @@ async function proxyGemini(request, env, path) {
   if (!subPath.startsWith('/')) subPath = '/' + subPath;
 
   const upstream = `https://generativelanguage.googleapis.com${subPath}?key=${apiKey}`;
-  return proxyRequest(request, upstream, {});
+  return proxyRequest(request, upstream, {}, trace);
 }
 
 /**
@@ -620,13 +643,14 @@ async function proxyMoonshot(request, env) {
  * Default path /api/v1/chat/completions. Header X-Api-Path overrides (e.g. /api/v1/models).
  * Auth: Bearer OPENROUTER_KEY. Added v1.48.
  */
-async function proxyOpenRouter(request, env) {
+async function proxyOpenRouter(request, env, trace) {
   const apiKey = await resolveKey(env, 'OPENROUTER_KEY');
+  if (!apiKey) trace.refus = 'configuration';
   if (!apiKey) return jsonResponse({ error: 'OPENROUTER_KEY not configured' }, 503);
 
   const apiPath  = safeApiPath(request, '/api/v1/chat/completions');
   const upstream = `https://openrouter.ai${apiPath}`;
-  return proxyRequest(request, upstream, { 'Authorization': `Bearer ${apiKey}` });
+  return proxyRequest(request, upstream, { 'Authorization': `Bearer ${apiKey}` }, trace);
 }
 
 /**
@@ -799,9 +823,10 @@ async function proxyAzure(request, env, parsedUrl) {
  * Panne (HTTP non 2xx ou reseau) : compteur + derniere erreur + alerte Telegram <= 1/h (des la 2e panne en < 10 min) avec le lien du
  * dashboard. AUCUNE bascule automatique (decision Quang 03/10, comme DictoKey) : l'app recoit l'erreur.
  */
-async function proxyMai(request, env, ctx) {
+async function proxyMai(request, env, ctx, trace) {
   let apiKey = null;
   for (const nom of MAI_CLES) { apiKey = await resolveKey(env, nom); if (apiKey) break; }
+  if (!apiKey) trace.refus = 'configuration';
   if (!apiKey) return jsonResponse({ error: 'AZURE_SPEECH_KEY not configured' }, 503);
   const app = APPS_STT[(request.headers.get('X-Stt-App') || '').toLowerCase()] ? request.headers.get('X-Stt-App').toLowerCase() : 'soustitrage';
   const upstream = await cibleMai(env.GATEWAY_KV);
@@ -812,7 +837,7 @@ async function proxyMai(request, env, ctx) {
   };
   let res;
   try {
-    res = await proxyRequest(request, upstream, { 'Ocp-Apim-Subscription-Key': apiKey });
+    res = await proxyRequest(request, upstream, { 'Ocp-Apim-Subscription-Key': apiKey }, trace);
   } catch (e) {
     ctx.waitUntil(panne(0, String(e && e.message || e)));
     return jsonResponse({ error: 'stt_indisponible', detail: 'MAI injoignable' }, 502);
@@ -827,7 +852,8 @@ async function proxyMai(request, env, ctx) {
     // v1.67 (P5.3) : secondes facturees, lues dans la reponse (pas devinees depuis la taille du fichier)
     // v1.75 (P8) : + coût par app et par moteur (événement unique par transcription, voir stt_cout.js)
     const copie = res.clone();
-    ctx.waitUntil(copie.json().then((j) => Promise.all([
+    trace.lecture = copie.json();
+    ctx.waitUntil(trace.lecture.then((j) => Promise.all([
       compterSecondes(env.GATEWAY_KV, app, j && j.durationMilliseconds),
       compterCout(env.GATEWAY_KV, app, 'mai2', (Number(j && j.durationMilliseconds) || 0) / 1000),
     ])).catch(() => {}));
@@ -857,21 +883,21 @@ function routeStt(request, path) {
   return null;
 }
 
-async function avecCoutStt(request, env, ctx, path, appel) {
-  const route = routeStt(request, path);
+async function avecCoutStt(request, env, ctx, trace, appel) {
+  const route = trace.route;
   if (!route) return appel();
   // le modèle et le fichier sont dans le CORPS de la requête : copie lue après la réponse, hors chemin critique
   const copieReq = route === 'gemini' ? null : request.clone();
   const resp = await appel();
-  if (resp.ok) ctx.waitUntil(compterStt(env, route, appStt(request), copieReq, resp.clone()).catch(() => {}));
+  if (resp.ok) ctx.waitUntil(compterStt(env, route, appStt(request), copieReq, resp.clone(), trace).catch(() => {}));
   else if (copieReq && copieReq.body) copieReq.body.cancel().catch(() => {});   // copie inutile : libérée tout de suite
   return resp;
 }
 
-async function compterStt(env, route, app, copieReq, copieResp) {
+async function compterStt(env, route, app, copieReq, copieResp, trace) {
   const kv = env.GATEWAY_KV;
   let j = null;
-  try { j = await copieResp.json(); } catch { /* response_format texte : pas de durée dans la réponse */ }
+  try { trace.lecture = copieResp.json(); j = await trace.lecture; } catch { /* response_format texte : pas de durée dans la réponse */ }
   if (route === 'gemini') {
     const g = coutGemini(j && j.usage);
     if (g) await compterCout(kv, app, 'gemini', g.sec, g.usd);
@@ -911,13 +937,14 @@ function safeApiPath(request, defaultPath) {
  * Header X-Api-Path overrides the upstream path.
  * Auth: Bearer GROQ_KEY.
  */
-async function proxyGroq(request, env) {
+async function proxyGroq(request, env, trace) {
   const apiKey = await resolveKey(env, 'GROQ_KEY');
+  if (!apiKey) trace.refus = 'configuration';
   if (!apiKey) return jsonResponse({ error: 'GROQ_KEY not configured' }, 503);
 
   const apiPath  = safeApiPath(request, '/openai/v1/chat/completions');
   const upstream = `https://api.groq.com${apiPath}`;
-  return proxyRequest(request, upstream, { 'Authorization': `Bearer ${apiKey}` });
+  return proxyRequest(request, upstream, { 'Authorization': `Bearer ${apiKey}` }, trace);
 }
 
 /**
@@ -945,13 +972,14 @@ async function proxyTavily(request, env) {
  * Header X-Api-Path overrides.
  * Auth: Bearer OPENAI_KEY.
  */
-async function proxyOpenai(request, env) {
+async function proxyOpenai(request, env, trace) {
   const apiKey = await resolveKey(env, 'OPENAI_KEY');
+  if (!apiKey) trace.refus = 'configuration';
   if (!apiKey) return jsonResponse({ error: 'OPENAI_KEY not configured' }, 503);
 
   const apiPath  = safeApiPath(request, '/v1/chat/completions');
   const upstream = `https://api.openai.com${apiPath}`;
-  return proxyRequest(request, upstream, { 'Authorization': `Bearer ${apiKey}` });
+  return proxyRequest(request, upstream, { 'Authorization': `Bearer ${apiKey}` }, trace);
 }
 
 /**
@@ -1792,7 +1820,7 @@ async function proxyYoutubeSearch(request, env) {
   return jsonResponse({ error: 'all YouTube keys exhausted', detail: lastError }, 429);
 }
 
-async function proxyRequest(request, upstreamUrl, authHeaders) {
+async function proxyRequest(request, upstreamUrl, authHeaders, trace) {
   // Read body as raw bytes to forward regardless of content-type
   const body = await request.arrayBuffer();
 
@@ -1806,11 +1834,21 @@ async function proxyRequest(request, upstreamUrl, authHeaders) {
     forwardHeaders.set(k, v);
   }
 
+  // Un refus local, même 503, ne constitue pas une tentative fournisseur.
+  if (trace?.route) {
+    trace.moteur = trace.route;
+    trace.reseau = true;
+  }
   const upstreamResp = await fetch(upstreamUrl, {
     method : request.method,
     headers: forwardHeaders,
     body   : body.byteLength > 0 ? body : undefined,
   });
+
+  if (trace?.route) {
+    trace.reseau = false;
+    trace.initial = upstreamResp.status;
+  }
 
   // Build response — whitelist safe headers only, append CORS
   const respHeaders = new Headers();

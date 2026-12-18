@@ -90,7 +90,7 @@ async function mutation(titre, cible, remplacement, attendu) {
   let dossier;
   try {
     dossier = mkdtempSync(join(tmpdir(), 'banc-cache-'));
-    for (const f of ['index.js', 'stt_moteur.js']) copyFileSync(join(SRC, f), join(dossier, f));
+    for (const f of ['index.js', 'stt_moteur.js', 'stt_cout.js', 'stt_sante.js']) copyFileSync(join(SRC, f), join(dossier, f));
     const src = readFileSync(join(SRC, 'index.js'), 'utf8').split('\r\n').join('\n');   // source en CRLF
     if (!src.includes(cible)) throw new Error('cible introuvable');
     writeFileSync(join(dossier, 'index.js'), src.replace(cible, remplacement));
