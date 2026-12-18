@@ -15,8 +15,12 @@
  *   apikey:DEEPSEEK_KEY, apikey:AZURE_KEY
  *   cfg:azure:region
  *   pro:<key> → { email, plan, created, usage: { transcriptions, translations } }
+ *   v1.33.0 : pv:<key> → secondes d'audio servies à une clé `try` (plafond à vie, 600 s)
+ *             try:<email> → l'essai gratuit a déjà été servi à cette adresse (90 j)
+ *             cfg:polar_swp_pack_benefit_id → bénéfice Polar du pack 30 jours
  *
  * Routes:
+ *   POST /api/trial        → Free trial without card: creates a `try` key for { email } (v1.33.0)
  *   POST /api/verify        → Verify pro key, return plan + usage
  *   POST /api/transcribe    → Proxy to Groq/AssemblyAI (pro key required)
  *   POST /api/translate     → Proxy to Gemini/DeepSeek (pro key required)
@@ -33,6 +37,7 @@
  *   POST /admin/pro/create  → Create a pro user key
  *   POST /admin/pro/list    → List pro users
  *   POST /admin/pro/revoke  → Revoke a pro key
+ *   POST /admin/cfg/set     → Set an allowed cfg: value (2 names only) (v1.33.0)
  *   GET  /health            → Health check
  */
 
@@ -40,9 +45,34 @@ import { APPS_STT, MAI_CLES, estPanneMai, compterSecondes, appDemandee, lireMote
   from './stt_moteur.js';
 import { refusTaille, refusCoupe, compterVolume, reprendre, etatGarde } from './stt_garde.js';   // v1.30.0
 import { lireHeures, refusHeures, ajouterHeures, etatAffiche, signalerRefus } from './plafond_heures.js';   // v1.31.0
+import { lireEssaiSec, refusEssai, ajouterEssai, etatEssai, LIMITE_ESSAI_SEC } from './essai_heures.js';   // v1.33.0 : plafond à vie de l'essai gratuit
 import { compterCout, moteurGroq, dureeWav, lireCouts } from './stt_cout.js';   // v1.29.0 (P8) : cout des transcriptions
 
-const VERSION = '1.32.0';   // 1.32.0 (18/12/2026) : /api/visit et /api/click (GET) exposent `erreurs` (sections illisibles) au lieu de rendre 0 en silence ; champs existants inchangés (lot L0 du tableau de bord). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
+// v1.33.0 (2026-12-18) - Pack 30 jours sans renouvellement + essai gratuit SANS carte (décision de Quang du 18/12/2026).
+//   Le produit ne vend plus d'abonnement à essai de 14 jours avec carte. Désormais : un PACK à 30 jours, achat
+//   unique chez Polar, et un ESSAI GRATUIT sans carte : 10 minutes d'audio au total, 2 transcriptions,
+//   20 traductions, valable 7 jours. Aucune régression pour les clés `pro`, `trial`, `sv_`, `nf_` existantes.
+//   A. Plan `try` : plafond À VIE de 600 s d'audio par clé (src/essai_heures.js, compteur `pv:<key>`, TOUJOURS
+//      actif), refus 402 `trial_hours_reached` avant tout appel fournisseur, compteur augmenté sur SUCCÈS seulement.
+//   B. POST /api/trial { email } : crée la clé `try` (7 j, `lsStatus:'on_trial'`, `source:'trial-free'`, aucun
+//      `subscriptionId`). 5 demandes/h par e-mail, 10/h par empreinte réseau (hachée, jamais l'IP). 409 si une clé
+//      vive existe déjà pour cet e-mail, 409 si l'essai a déjà été servi (`try:<email>`, 90 j, même après expiration),
+//      429 dès 3 clés `try` sous la même empreinte en 30 jours.
+//   C. Webhook Polar : `benefit_grant.created` du bénéfice `cfg:polar_swp_pack_benefit_id` = pack 30 jours
+//      (`plan:'pro'`, `lsStatus:'pack'`, `subscriptionId:''`, pas de `endsAt`) ; un 2e achat prolonge de 30 j.
+//      Absent de KV : l'événement reste ignoré comme tout bénéfice inconnu.
+//   D. /config dit POURQUOI une clé existante est refusée (`code:'expired'` / `'revoked'`) ; une clé inconnue reste
+//      `Invalid key`. /api/activate adapte son message (essai gratuit fini, pack fini).
+//   E. /config : `expires_at`, `trial` (clé `try`), `pack` (clé pack). Additif : `apis`, `plan`, `monthlyUsage`,
+//      `limits`, `hours` sont identiques pour `pro` et `trial`.
+//   F. /admin/pro/create accepte `plan:'try'` (7 j forcés) et `plan:'pro'` + `lsStatus:'pack'` + `expiresIn` (jours).
+//      POST /admin/cfg/set { name, value } : 2 noms autorisés, `polar_swp_pack_benefit_id` et `plafond_mensuel`.
+//      /admin/swp/overview : `plafond_mensuel`, `packs`, `tries`.
+//   Bancs : test/test_essai_heures.mjs, test/test_pack_try.mjs (rejeu de la même batterie contre 480da2d = v1.31.1,
+//   qui DOIT rougir sur les nouveaux cas).
+//   Numérotation : la 1.32.0 est livrée à part (compteurs /api/visit et /api/click, non touchés ici).
+// Historique de version (1.32.0, livrée à part) : 1.32.0 (18/12/2026) : /api/visit et /api/click (GET) exposent `erreurs` (sections illisibles) au lieu de rendre 0 en silence ; champs existants inchangés (lot L0 du tableau de bord). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
+const VERSION = '1.33.0';   // 1.33.0 (18/12/2026) : pack 30 jours sans renouvellement + essai gratuit sans carte (plan `try`, POST /api/trial, plafond a vie de 600 s d'audio). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
 // 1.29.0 (06/10/2026) : cout des transcriptions par moteur (P8) -- un evenement KV par transcription MAI ou Groq (aucune perte en parallele), GET /admin/stt-cout lu par le dashboard (onglet Moteurs). Module src/stt_cout.js (copie identique de la gateway principale). Aucun changement de reponse pour l'app. 1.28.0 (05/10/2026) : /config liste les NOMS de cles (1 list au lieu de 5 lectures de valeurs). 1.27.0 (05/10/2026) : alerte panne MAI seulement a la 2e panne en < 10 min (l'app reessaie 3 fois depuis v1.4.1 ; un 520 isole alertait pour rien). 1.26.0 (03/10/2026) : MAI-Transcribe-2 pour SubWhisper Pro -- POST /api/mai (quota transcription, decompte sur succes), GET /api/stt-engine?app=swp, GET|POST /admin/stt-engine?app=swp (interrupteur au dashboard, defaut groq), alerte Telegram <= 1/h sur VRAIE panne, AUCUNE bascule auto. Module src/stt_moteur.js (copie de la gateway principale).
 // v1.25.3 (2026-10-01) - API Polar : version EPINGLEE (en-tete Polar-Version).
 //   Polar versionne son API par trimestre depuis le 01/10/2026 ; sans en-tete, un appel suit la
@@ -131,8 +161,11 @@ const POLAR_VERSION = '2026-10';
 const PLAN_LIMITS = {
   pro:   { transcriptions: 50, translations: 500 },
   trial: { transcriptions: 10, translations: 100 },
+  try:   { transcriptions: 2, translations: 20 },   // v1.33.0 : essai gratuit sans carte, 7 jours (plafond d'audio à vie : essai_heures.js)
 };
 const RATE_LIMIT_PER_MIN = 10;
+// v1.33.0 : seuls interrupteurs que POST /admin/cfg/set a le droit d'écrire (`cfg:` porte aussi les jetons Polar).
+const CFG_AUTORISES = new Set(['polar_swp_pack_benefit_id', 'plafond_mensuel']);
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -225,6 +258,19 @@ async function validateProKey(proKey, env) {
   // Un abonnement sain n'a pas d'`endsAt` — seule une résiliation en pose un.
   if (data.endsAt && new Date(data.endsAt) < new Date()) return null;
   return data;
+}
+
+// v1.33.0 - Pourquoi une clé EXISTANTE est refusée. `validateProKey` garde son comportement (null = tout refus,
+// c'est le contrat de toutes les routes d'API) ; seul `/config` et `/api/trial` ont besoin de la RAISON, pour
+// dire à l'utilisateur si sa clé a expiré ou a été annulée au lieu d'un « Invalid key » mensonger.
+//   unknown : aucune clé à ce nom  ·  revoked : `revoked` ou abonnement terminé (`endsAt` passé)  ·  expired : `expiresAt` passé
+async function statutCle(proKey, env) {
+  const data = await env.PRO_KV.get(`pro:${proKey}`, 'json');
+  if (!data) return { statut: 'unknown', data: null };
+  if (data.revoked) return { statut: 'revoked', data };
+  if (data.expiresAt && new Date(data.expiresAt) < new Date()) return { statut: 'expired', data };
+  if (data.endsAt && new Date(data.endsAt) < new Date()) return { statut: 'revoked', data };
+  return { statut: 'ok', data };
 }
 
 // Get current month key (e.g. "2026-03")
@@ -374,7 +420,7 @@ async function gardeAudio(request, env) {
   return r ? json(r.corps, r.statut) : null;
 }
 
-async function proxyMai(request, env, ctx, proKey) {
+async function proxyMai(request, env, ctx, proKey, plan) {
   const garde = await gardeAudio(request, env);
   if (garde) return garde;
   let cle = null;
@@ -407,6 +453,7 @@ async function proxyMai(request, env, ctx, proKey) {
       compterCout(env.PRO_KV, app, 'mai2', (Number(j && j.durationMilliseconds) || 0) / 1000),
       compterVolume(env.PRO_KV, (Number(j && j.durationMilliseconds) || 0) / 1000, (t) => telegramPanne(env, t)),
       ajouterHeures(env.PRO_KV, proKey, (Number(j && j.durationMilliseconds) || 0) / 1000),   // v1.31.0
+      ajouterEssai(env.PRO_KV, proKey, (Number(j && j.durationMilliseconds) || 0) / 1000, plan),   // v1.33.0 : plafond à vie de l'essai gratuit (sans effet pour les autres plans)
     ])).catch(() => {}));
   }
   return new Response(resp.body, {
@@ -415,7 +462,7 @@ async function proxyMai(request, env, ctx, proKey) {
   });
 }
 
-async function proxyGroq(request, env, ctx, proKey) {
+async function proxyGroq(request, env, ctx, proKey, plan) {
   const garde = await gardeAudio(request, env);
   if (garde) return garde;
   const key = await getApiKey('GROQ_KEY', env);
@@ -429,7 +476,7 @@ async function proxyGroq(request, env, ctx, proKey) {
     headers,
     body: request.body,
   });
-  if (resp.ok && ctx) ctx.waitUntil(compterGroq(env, copieReq, resp.clone(), proKey).catch(() => {}));
+  if (resp.ok && ctx) ctx.waitUntil(compterGroq(env, copieReq, resp.clone(), proKey, plan).catch(() => {}));
   else if (copieReq.body) copieReq.body.cancel().catch(() => {});   // copie inutile : liberee tout de suite
   return new Response(resp.body, {
     status: resp.status,
@@ -438,7 +485,7 @@ async function proxyGroq(request, env, ctx, proKey) {
 }
 
 // v1.29.0 (P8) - duree lue dans la reponse (verbose_json, ce que demande l'app), sinon dans l'en-tete du WAV
-async function compterGroq(env, copieReq, copieResp, proKey) {
+async function compterGroq(env, copieReq, copieResp, proKey, plan) {
   let j = null, modele = '', fichier = null;
   try { j = await copieResp.json(); } catch { /* format texte */ }
   try { const fd = await copieReq.formData(); modele = String(fd.get('model') || ''); fichier = fd.get('file'); } catch { /* illisible */ }
@@ -447,6 +494,7 @@ async function compterGroq(env, copieReq, copieResp, proKey) {
   await compterCout(env.PRO_KV, 'swp', moteurGroq(modele), sec);
   await compterVolume(env.PRO_KV, sec, (t) => telegramPanne(env, t));
   await ajouterHeures(env.PRO_KV, proKey, sec);   // v1.31.0
+  await ajouterEssai(env.PRO_KV, proKey, sec, plan);   // v1.33.0 : plafond à vie de l'essai gratuit (sans effet pour les autres plans)
 }
 
 async function proxyAssemblyAI(request, env) {
@@ -726,22 +774,39 @@ async function handleSubscribe(request, env) {
 // Convergent recommendation from 3 LLM vote (Groq+DeepSeek+Kimi) + Railway docs
 // confirming SMTP block on Hobby plan — see _incidents.md 2026-05-29.
 
-async function sendActivationEmail({ email, key, plan, trialEndsAt, app, env }) {
+async function sendActivationEmail({ email, key, plan, trialEndsAt, app, env, pack = false, packUntil = null }) {
   if (!env.RESEND_API_KEY) return { sent: false, reason: 'no_api_key' };
   if (app !== 'swp') return { sent: false, reason: 'unsupported_app' };
 
   const from = env.RESEND_FROM || 'SubWhisper Pro <noreply@sub-whisper.com>';
   const replyTo = env.RESEND_REPLY_TO || 'quangapps.dev@gmail.com';
-  const trialLine = (plan === 'trial' && trialEndsAt)
-    ? `Your free trial is active until ${new Date(trialEndsAt).toISOString().slice(0, 10)}. Included during the trial: 10 transcriptions + 100 translations.`
-    : 'Your Pro plan is active. Included every month: 50 transcriptions + 500 translations.';
-  const subject = plan === 'trial'
-    ? 'Your SubWhisper Pro key — free trial active'
-    : 'Your SubWhisper Pro key — Pro plan active';
+  const jour = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+  // v1.33.0 - quatre offres, un seul gabarit. `try` = essai gratuit SANS carte (aucune mention de carte) ;
+  // `pack` = pack 30 jours sans renouvellement. Les libellés `trial` (essai ancien) et Pro sont inchangés.
+  const estPack = pack === true;
+  const estEssaiGratuit = plan === 'try';
+  let trialLine, subject, merci;
+  if (estEssaiGratuit) {
+    trialLine = `Your free trial includes 10 minutes of audio, valid 7 days${jour(trialEndsAt) ? ` (until ${jour(trialEndsAt)})` : ''}. 2 transcriptions + 20 translations in total.`;
+    subject = 'Your SubWhisper Pro key — free trial';
+    merci = 'Thank you for trying SubWhisper Pro.';
+  } else if (estPack) {
+    trialLine = `Your 30-day pack, no renewal, is valid until ${jour(packUntil)}. Included every month: 50 transcriptions + 500 translations.`;
+    subject = 'Your SubWhisper Pro key — 30-day pack active';
+    merci = 'Thank you for your purchase.';
+  } else {
+    trialLine = (plan === 'trial' && trialEndsAt)
+      ? `Your free trial is active until ${jour(trialEndsAt)}. Included during the trial: 10 transcriptions + 100 translations.`
+      : 'Your Pro plan is active. Included every month: 50 transcriptions + 500 translations.';
+    subject = plan === 'trial'
+      ? 'Your SubWhisper Pro key — free trial active'
+      : 'Your SubWhisper Pro key — Pro plan active';
+    merci = 'Thank you for subscribing.';
+  }
 
   const text = `Welcome to SubWhisper Pro!
 
-Thank you for subscribing. Here is your access key:
+${merci} Here is your access key:
 
     ${key}
 
@@ -761,7 +826,7 @@ https://sub-whisper.com
 
   const html = `<!doctype html><html><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#222;line-height:1.55">
 <h2 style="color:#5e3bff;margin:0 0 16px">Welcome to SubWhisper Pro</h2>
-<p>Thank you for subscribing. Here is your access key:</p>
+<p>${merci} Here is your access key:</p>
 <pre style="background:#f3f0ff;border:1px solid #ddd;padding:14px 16px;border-radius:8px;font-size:15px;user-select:all;word-break:break-all;margin:0">${key}</pre>
 <h3 style="margin-top:24px">How to activate (30 seconds)</h3>
 <ol>
@@ -1056,10 +1121,17 @@ async function processPolarEvent(rawBody, env, ctx) {
   // `handleActivate` retrouve la clé par email et n'impose aucun format : rien
   // à changer côté client.
   if (type === 'benefit_grant.created') {
-    const expectedBenefit = await env.PRO_KV.get('cfg:polar_swp_benefit_id');
-    if (!expectedBenefit) return json({ ok: true, action: 'ignored', reason: 'cfg:polar_swp_benefit_id not set' });
-    if (String(data.benefit_id || '') !== expectedBenefit) {
-      return json({ ok: true, action: 'ignored', reason: 'benefit of another product' });
+    // v1.33.0 - deux bénéfices SubWhisper Pro : l'abonnement (`cfg:polar_swp_benefit_id`) et le pack 30 jours
+    // (`cfg:polar_swp_pack_benefit_id`, achat unique). Bénéfice de pack absent du KV = jamais reconnu : l'événement
+    // suit le chemin de l'abonnement et reste ignoré comme tout bénéfice inconnu.
+    const packBenefit = await env.PRO_KV.get('cfg:polar_swp_pack_benefit_id');
+    const estPack = !!packBenefit && String(data.benefit_id || '') === packBenefit;
+    if (!estPack) {
+      const expectedBenefit = await env.PRO_KV.get('cfg:polar_swp_benefit_id');
+      if (!expectedBenefit) return json({ ok: true, action: 'ignored', reason: 'cfg:polar_swp_benefit_id not set' });
+      if (String(data.benefit_id || '') !== expectedBenefit) {
+        return json({ ok: true, action: 'ignored', reason: 'benefit of another product' });
+      }
     }
     if (!email) return err('No email in webhook payload', 400);
 
@@ -1077,6 +1149,36 @@ async function processPolarEvent(rawBody, env, ctx) {
       usage: { transcriptions: 0, translations: 0 }, monthlyUsage: {},
     };
     d.app = 'swp';
+
+    // v1.33.0 - PACK 30 JOURS, achat unique, sans renouvellement. `expiresAt` = max(maintenant, fin du pack en
+    // cours) + 30 jours : un 2e achat PROLONGE, il ne remplace pas. Aucun abonnement ici : pas de `subscriptionId`,
+    // pas de `endsAt`, et `pendingsub:` n'est pas lu. Les notions d'abonnement d'un éventuel ancien enregistrement
+    // (essai terminé, résiliation…) sont retirées : le dashboard ne doit le compter ni « en résiliation » ni comme
+    // payant d'abonnement (`payers_confirmed` filtre `lsStatus === 'active'`).
+    if (estPack) {
+      const finEnCours = d.lsStatus === 'pack' && d.expiresAt ? new Date(d.expiresAt).getTime() : 0;
+      const base = Math.max(Date.now(), Number.isFinite(finEnCours) ? finEnCours : 0);
+      d.plan = 'pro';
+      d.lsStatus = 'pack';
+      d.source = 'polar';
+      d.subscriptionId = '';
+      d.expiresAt = new Date(base + 30 * 86400 * 1000).toISOString();
+      delete d.endsAt;
+      delete d.renewsAt;
+      delete d.cancelAtPeriodEnd;
+      delete d.lsStatusAssumed;
+      d.revoked = false;
+      d.polarLicenseKeyId = licenseKeyId;
+
+      await env.PRO_KV.put(emailKey, key);
+      await env.PRO_KV.put(`pro:${key}`, JSON.stringify(d));
+      if (previous && previous !== key) ctx.waitUntil(env.PRO_KV.delete(`pro:${previous}`));
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(sendActivationEmail({ email, key, plan: 'pro', trialEndsAt: null, app: 'swp', env, pack: true, packUntil: d.expiresAt }).then((r) => recordEmailOutcome(env, key, r)));
+      }
+      return json({ ok: true, action: 'created_or_reactivated', email, app: 'swp', pack: true, expiresAt: d.expiresAt });
+    }
+
     d.plan = d.plan === 'trial' ? 'trial' : (d.plan || 'pro');
     // Meme ordre d'evenements que cote DictoKey PC : `subscription.active` peut
     // arriver avant que la cle existe, donc `lsStatus` resterait vide. Ici
@@ -1143,6 +1245,12 @@ async function processPolarEvent(rawBody, env, ctx) {
     }
     const d = await env.PRO_KV.get(`pro:${key}`, 'json');
     if (!d) return json({ ok: true, action: 'ignored', reason: 'key without data' });
+    // v1.33.0 - une clé de PACK n'a pas d'abonnement (`subscriptionId` vide). Un `subscription.*` qui arrive encore
+    // pour cet e-mail vient d'un abonnement ANTÉRIEUR (essai ancien terminé, résiliation…) : l'appliquer effacerait
+    // la fin du pack (`delete d.expiresAt`) ou révoquerait un client qui vient de payer son pack. On l'ignore, on le dit.
+    if (d.lsStatus === 'pack' && !d.subscriptionId) {
+      return json({ ok: true, action: 'ignored', reason: 'pack key: no subscription', type, status: data.status || null });
+    }
 
     const raw = String(data.status || '');
     const internal = POLAR_STATUS_TO_INTERNAL[raw];
@@ -1224,9 +1332,129 @@ async function handleActivate(request, env) {
   const data = await env.PRO_KV.get(`pro:${proKey}`, 'json');
   if (!data) return err('Key data missing', 500);
   if (data.revoked) return err('Subscription cancelled or expired. Please renew.', 403);
-  if (data.expiresAt && new Date(data.expiresAt) < new Date()) return err('Trial expired. Please subscribe to continue.', 403);
+  if (data.expiresAt && new Date(data.expiresAt) < new Date()) {
+    // v1.33.0 - le message dit quelle offre s'est terminée et quoi faire. Essai ancien et Pro gardent le leur.
+    if (data.plan === 'try') return err('Free trial ended. Buy a 30-day pack to continue.', 403);
+    if (data.lsStatus === 'pack') return err(`Your 30-day pack ended on ${new Date(data.expiresAt).toISOString().slice(0, 10)}. Buy a new one to continue.`, 403);
+    return err('Trial expired. Please subscribe to continue.', 403);
+  }
 
   return json({ ok: true, key: proKey, plan: data.plan, email: data.email });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// v1.33.0 — Essai gratuit SANS CARTE : POST /api/trial { email } → clé `try`
+// ─────────────────────────────────────────────────────────────────────────────
+// 10 minutes d'audio au total (essai_heures.js), 2 transcriptions, 20 traductions, 7 jours. Rien à facturer au
+// client — mais une facture de FOURNISSEUR derrière chaque transcription : un essai sans carte est ce que les
+// robots demandent. Cinq gardes, les moins chères d'abord :
+//   1. robots (isBotUA), e-mail valide ;
+//   2. 5 demandes/h par e-mail, 10/h par empreinte réseau (hachée, l'IP n'est jamais stockée) ;
+//   3. une clé VIVE existe déjà pour cet e-mail → 409 `already_has_key` : l'utilisateur l'a déjà ;
+//   4. l'essai a déjà été servi à cette adresse, même expiré depuis → 409 `try_already_used` (`try:<email>`, 90 j) ;
+//   5. 3 clés `try` ou plus sous la même empreinte en 30 jours → 429 `too_many_trials`.
+// ⚠️ Les gardes 3-5 REFUSENT un accès (contrairement à `duplicateSuspects`, qui ne fait que signaler) : c'est le prix
+// d'un essai sans carte. Sans `CF-Connecting-IP` (local, banc), les gardes 2-IP et 5 ne s'appliquent pas.
+const JOUR_MS = 86400 * 1000;
+const ESSAI_DUREE_JOURS = 7;
+const ESSAI_PAR_HEURE_EMAIL = 5;
+const ESSAI_PAR_HEURE_EMPREINTE = 10;
+const ESSAI_MAX_PAR_EMPREINTE = 3;
+const ESSAI_FENETRE_EMPREINTE_MS = 30 * JOUR_MS;
+
+// Même hachage que `recordFingerprint` : 16 caractères, rapprochables dans le dashboard, jamais réversibles en IP.
+async function empreinteRequete(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  if (!ip) return null;
+  return (await sha256Hex(`swp:${ip}`)).slice(0, 16);
+}
+
+// Clés `try` créées sous cette empreinte dans les 30 derniers jours : parcours des `fp:` (une entrée KV par clé
+// pro ; l'empreinte est une VALEUR, pas un préfixe). Stockage en panne : 0 — on ne refuse pas sur un compteur illisible.
+async function compterEssaisEmpreinte(env, ipHash, maintenant = Date.now()) {
+  if (!ipHash) return 0;
+  try {
+    const depuis = new Date(maintenant - ESSAI_FENETRE_EMPREINTE_MS);
+    let n = 0, cursor;
+    do {
+      const page = await env.PRO_KV.list({ prefix: 'fp:', cursor });
+      // Lectures en parallèle sur la page : une entrée `fp:` par clé, autant de lectures que de clés.
+      const valeurs = await Promise.all(page.keys.map((k) => env.PRO_KV.get(k.name, 'json').catch(() => null)));
+      for (let i = 0; i < page.keys.length; i++) {
+        const v = valeurs[i];
+        if (!v || v.ipHash !== ipHash || !(new Date(v.at || 0) >= depuis)) continue;
+        if (v.plan === 'try') { n++; continue; }
+        // Empreinte posée par `recordFingerprint` (sans `plan`) sur une clé `try` créée par un admin.
+        if (!v.plan) {
+          const d = await env.PRO_KV.get(`pro:${page.keys[i].name.slice(3)}`, 'json');
+          if (d && d.plan === 'try') n++;
+        }
+      }
+      cursor = page.list_complete ? null : page.cursor;
+    } while (cursor);
+    return n;
+  } catch (e) {
+    console.log(`[trial] empreinte illisible : ${e}`);
+    return 0;
+  }
+}
+
+async function handleTrial(request, env, ctx) {
+  // 1. Robots et e-mail.
+  if (isBotUA(request.headers.get('user-agent') || '')) return err('Invalid request', 403);
+  const body = await request.json().catch(() => null);
+  const email = String(body?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Invalid email', 400);
+
+  // 2. Limites de débit (comptées à chaque demande, refusée ou non : c'est le robot qu'on borne).
+  const heure = Math.floor(Date.now() / 3600000);
+  const ipHash = await empreinteRequete(request);
+  for (const [cle, max] of [
+    [`rl:trial:mail:${email}:${heure}`, ESSAI_PAR_HEURE_EMAIL],
+    [`rl:trial:fp:${ipHash || 'inconnu'}:${heure}`, ESSAI_PAR_HEURE_EMPREINTE],
+  ]) {
+    const n = parseInt(await env.PRO_KV.get(cle) || '0');
+    if (n >= max) return err('Too many trial requests. Try again in 1 hour.', 429);
+    await env.PRO_KV.put(cle, String(n + 1), { expirationTtl: 3600 });
+  }
+
+  // 3. Une clé vivante existe déjà (préfixe par appli, puis l'ancien préfixe).
+  const existante = (await env.PRO_KV.get(`email:swp:${email}`)) || (await env.PRO_KV.get(`email:${email}`));
+  if (existante && (await statutCle(existante, env)).statut === 'ok') {
+    return json({ error: { code: 'already_has_key', message: 'This email already has a SubWhisper Pro key. Open the app and enter it.' } }, 409);
+  }
+
+  // 4. Un seul essai gratuit par adresse, même après expiration. Seconde marque sur l'adresse NORMALISÉE
+  //    (+tag, points, googlemail) : `a+x@gmail.com` n'obtient pas un 2e essai.
+  const marqueEmail = `try:${email}`;
+  const marqueNorm = `try:n:${normalizeEmail(email)}`;
+  if ((await env.PRO_KV.get(marqueEmail)) || (await env.PRO_KV.get(marqueNorm))) {
+    return json({ error: { code: 'try_already_used', message: 'The free trial was already used for this email.' } }, 409);
+  }
+
+  // 5. Trop d'essais depuis le même réseau.
+  if ((await compterEssaisEmpreinte(env, ipHash)) >= ESSAI_MAX_PAR_EMPREINTE) {
+    return json({ error: { code: 'too_many_trials', message: 'Too many free trials from this network. Contact us if you think this is a mistake.' } }, 429);
+  }
+
+  // 6. Création. Aucun `subscriptionId` : rien côté abonnement, `sync-polar-status` ne la verra jamais.
+  const now = new Date();
+  const key = generateProKey('swp');
+  const expiresAt = new Date(now.getTime() + ESSAI_DUREE_JOURS * JOUR_MS).toISOString();
+  const data = {
+    email, app: 'swp', plan: 'try', source: 'trial-free', created: now.toISOString(),
+    usage: { transcriptions: 0, translations: 0 }, monthlyUsage: {},
+    expiresAt, lsStatus: 'on_trial', revoked: false,
+  };
+  await env.PRO_KV.put(`pro:${key}`, JSON.stringify(data));
+  await env.PRO_KV.put(`email:swp:${email}`, key);   // écrase un mappage vers une clé morte (étape 3)
+  await env.PRO_KV.put(marqueEmail, key, { expirationTtl: 90 * 86400 });
+  await env.PRO_KV.put(marqueNorm, key, { expirationTtl: 90 * 86400 });
+  if (ipHash) await env.PRO_KV.put(`fp:${key}`, JSON.stringify({ ipHash, at: now.toISOString(), plan: 'try' }));
+  if (ctx?.waitUntil) {
+    ctx.waitUntil(sendActivationEmail({ email, key, plan: 'try', trialEndsAt: expiresAt, app: 'swp', env }).then((r) => recordEmailOutcome(env, key, r)));
+  }
+  return json({ ok: true, key, plan: 'try', expiresAt, limits: PLAN_LIMITS.try, trial: { limit_seconds: LIMITE_ESSAI_SEC, used_seconds: 0 } });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1414,8 +1642,11 @@ export default {
     if (path === '/config') {
       const proKey = request.headers.get('X-Pro-Key') || request.headers.get('Authorization')?.replace('Bearer ', '');
       if (!proKey) return err('X-Pro-Key required', 401);
-      const proData = await validateProKey(proKey, env);
-      if (!proData) return err('Invalid key', 403);
+      // v1.33.0 - une clé qui EXISTE dit pourquoi elle est refusée (expirée / annulée) ; une clé inconnue reste « Invalid key ».
+      const { statut, data: proData } = await statutCle(proKey, env);
+      if (statut === 'expired') return json({ error: 'This key expired.', code: 'expired', expiresAt: proData.expiresAt || null }, 403);
+      if (statut === 'revoked') return json({ error: 'This key was cancelled.', code: 'revoked' }, 403);
+      if (statut !== 'ok') return err('Invalid key', 403);
       // Check which API keys are configured -- v1.28.0 (05/10) : un list() des NOMS (+ secrets wrangler) au lieu de
       // 5 lectures de VALEURS en serie. Sur la gateway principale, une seule cle se lisait en 5 s au datacenter CDG
       // et faisait passer la LED de connexion au rouge ; /config n'a besoin que de savoir si la cle existe.
@@ -1425,7 +1656,16 @@ export default {
       const mk = monthKey();
       const monthly = (proData.monthlyUsage && proData.monthlyUsage[mk]) || { transcriptions: 0, translations: 0 };
       const limits = PLAN_LIMITS[proData.plan] || PLAN_LIMITS.pro;
-      return json({ apis, plan: proData.plan, monthlyUsage: monthly, limits, hours: etatAffiche(proData.plan, await lireHeures(env.PRO_KV, proKey)) });
+      // v1.33.0 - ADDITIF : `expires_at` partout ; `trial` pour une clé `try` ; `pack` pour une clé pack. Pour `pro`
+      // et `trial`, les champs d'avant (`apis`, `plan`, `monthlyUsage`, `limits`, `hours`) sont identiques.
+      const essai = proData.plan === 'try' ? etatEssai(await lireEssaiSec(env.PRO_KV, proKey)) : undefined;
+      const pack = proData.lsStatus === 'pack' ? { valid_until: proData.expiresAt || null } : undefined;
+      return json({
+        apis, plan: proData.plan, monthlyUsage: monthly, limits, hours: etatAffiche(proData.plan, await lireHeures(env.PRO_KV, proKey)),
+        expires_at: proData.expiresAt || null,
+        ...(essai ? { trial: essai } : {}),
+        ...(pack ? { pack } : {}),
+      });
     }
 
     // ── Admin routes ──────────────────────────────────────────────────────
@@ -1483,16 +1723,49 @@ export default {
           monthlyUsage: {},
           revoked: false,
         };
-        // Optional expiration (e.g. for trial keys): body.expiresIn (days) or body.expiresAt (ISO)
-        if (body.expiresAt) data.expiresAt = body.expiresAt;
-        else if (body.expiresIn) {
-          const exp = new Date();
-          exp.setDate(exp.getDate() + body.expiresIn);
-          data.expiresAt = exp.toISOString();
+        // v1.33.0 - gestes admin des deux nouvelles offres. `plan:'try'` = essai gratuit sans carte : 7 jours FORCÉS
+        // (expiresIn / expiresAt ignorés), mêmes étiquettes que POST /api/trial. `plan:'pro'` + `lsStatus:'pack'` =
+        // pack 30 jours : `expiresIn` en jours (30 par défaut), pas d'abonnement.
+        const estPack = body.lsStatus === 'pack';
+        if (data.plan === 'try') {
+          data.source = 'trial-free';
+          data.lsStatus = 'on_trial';
+          data.expiresAt = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+        } else if (estPack) {
+          data.plan = 'pro';
+          data.lsStatus = 'pack';
+          data.source = 'polar';
+          const jours = Number.isFinite(Number(body.expiresIn)) && Number(body.expiresIn) > 0 ? Number(body.expiresIn) : 30;
+          data.expiresAt = new Date(Date.now() + jours * 86400 * 1000).toISOString();
+        } else {
+          // Optional expiration (e.g. for trial keys): body.expiresIn (days) or body.expiresAt (ISO)
+          if (body.expiresAt) data.expiresAt = body.expiresAt;
+          else if (body.expiresIn) {
+            const exp = new Date();
+            exp.setDate(exp.getDate() + body.expiresIn);
+            data.expiresAt = exp.toISOString();
+          }
         }
         await env.PRO_KV.put(`pro:${key}`, JSON.stringify(data));
         await env.PRO_KV.put(`email:${app}:${body.email.toLowerCase()}`, key);
         return json({ ok: true, key, ...data });
+      }
+
+      // v1.33.0 - Interrupteurs nommés, sans passer par wrangler. DEUX noms, pas un de plus : cette route écrit
+      // `cfg:<name>`, et `cfg:` porte aussi les jetons Polar (api_key, webhook_secret) — un `name` libre serait
+      // un moyen de les écraser. Valeur vide = interrupteur retiré.
+      if (path === '/admin/cfg/set' && method === 'POST') {
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body.name !== 'string' || !CFG_AUTORISES.has(body.name)) {
+          return err(`name not allowed (allowed: ${[...CFG_AUTORISES].join(', ')})`, 400);
+        }
+        const value = body.value === undefined || body.value === null ? '' : String(body.value);
+        if (body.name === 'plafond_mensuel' && value !== '' && value !== 'on' && !value.startsWith('test:')) {
+          return err('plafond_mensuel: value must be "on", "test:<key>" or empty (off)', 400);
+        }
+        if (value === '') await env.PRO_KV.delete(`cfg:${body.name}`);
+        else await env.PRO_KV.put(`cfg:${body.name}`, value);
+        return json({ ok: true, name: body.name, value: value === '' ? null : value });
       }
 
       // List pro users
@@ -1703,14 +1976,21 @@ export default {
           by_normalized_email: groupBy('emailNormalized'),
           by_ip_hash: groupBy('ipHash'),
         };
-        const [visitsTotalRaw, visitsTodayRaw] = await Promise.all([
+        const [visitsTotalRaw, visitsTodayRaw, plafondMensuelRaw] = await Promise.all([
           env.PRO_KV.get('stats:visits:swp:total'),
           env.PRO_KV.get(`stats:visits:swp:${today}`),
+          env.PRO_KV.get('cfg:plafond_mensuel'),
         ]);
+        // v1.33.0 - les deux nouvelles offres, vivantes seulement (non révoquées, non expirées). `payers_confirmed`
+        // filtre `lsStatus === 'active'` : un pack (`lsStatus:'pack'`) n'y entre jamais, il est compté ici.
+        const vivante = (c) => !c.revoked && !(c.expiresAt && new Date(c.expiresAt) < new Date());
         return json({
           generatedAt: new Date().toISOString(),
           month: mk,
           customers: { total, trial, pro, revoked },
+          plafond_mensuel: plafondMensuelRaw || null,
+          packs: customers.filter((c) => vivante(c) && c.lsStatus === 'pack').length,
+          tries: customers.filter((c) => vivante(c) && c.plan === 'try').length,
           usage_this_month: { transcriptions: mTranscriptions, translations: mTranslations },
           usage_this_month_active: { transcriptions: mTranscriptionsActive, translations: mTranslationsActive },
           limits_per_plan: PLAN_LIMITS,
@@ -1821,6 +2101,11 @@ export default {
         return handleSubscribe(request, env);
       }
 
+      // ── v1.33.0 : essai gratuit sans carte (no pro key needed) ─────────
+      if (path === '/api/trial' && method === 'POST') {
+        return handleTrial(request, env, ctx);
+      }
+
       // All other API routes require valid pro key
       if (!proKey) return err('X-Pro-Key header required', 401);
       const proData = await validateProKey(proKey, env);
@@ -1861,6 +2146,11 @@ export default {
           ctx.waitUntil(signalerRefus(env.PRO_KV, proKey, (t) => telegramPanne(env, t)));
           return json(refus, 402);
         }
+        // v1.33.0 : plafond À VIE de l'essai gratuit (10 min d'audio), toujours actif, avant tout appel fournisseur.
+        if (proData.plan === 'try') {
+          const refuse = refusEssai(await lireEssaiSec(env.PRO_KV, proKey));
+          if (refuse) return json(refuse, 402);
+        }
       }
 
       // Check monthly usage limit
@@ -1888,12 +2178,12 @@ export default {
 
       // MAI proxy (v1.26.0) - meme quota et meme decompte que Groq : une tranche transcrite = une transcription
       if (path === '/api/mai' && method === 'POST') {
-        return relayerEtCompter(proxyMai(request, env, ctx, proKey), proKey, 'transcription', env, ctx);
+        return relayerEtCompter(proxyMai(request, env, ctx, proKey, proData.plan), proKey, 'transcription', env, ctx);
       }
 
       // Groq proxy
       if (path === '/api/groq') {
-        return relayerEtCompter(proxyGroq(request, env, ctx, proKey), proKey, 'transcription', env, ctx);
+        return relayerEtCompter(proxyGroq(request, env, ctx, proKey, proData.plan), proKey, 'transcription', env, ctx);
       }
 
       // AssemblyAI proxy - seule la CREATION d'une transcription compte (ni l'upload, ni le suivi GET).

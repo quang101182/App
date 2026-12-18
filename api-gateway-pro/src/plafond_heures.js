@@ -31,7 +31,8 @@ export async function lireHeures(kv, proKey, maintenant = Date.now()) {
 
 /** Corps du refus (`error.message` : lu tel quel par l'app), ou null. Plafond éteint : jamais de refus. */
 export function refusHeures(plan, etat) {
-  if (!etat.actif || etat.sec < plafondSec(plan)) return null;
+  // v1.33.0 : l'essai gratuit (`try`) a son propre plafond, à vie (essai_heures.js). Le plafond mensuel ne le refuse jamais.
+  if (plan === 'try' || !etat.actif || etat.sec < plafondSec(plan)) return null;
   const heures = Math.round(plafondSec(plan) / 3600);
   return { error: { code: ERREUR_PLAFOND, message: `Monthly limit of ${heures} hours reached. It resets on the 1st of the month.` }, limit_hours: heures };
 }
@@ -50,7 +51,7 @@ export async function ajouterHeures(kv, proKey, sec, maintenant = Date.now()) {
 
 /** Pré-alerte lue par l'app : null sous 80 % ou plafond éteint. Information seule, jamais une décision de refus. */
 export function etatAffiche(plan, etat) {
-  if (!etat.actif) return null;
+  if (plan === 'try' || !etat.actif) return null;   // v1.33.0 : pas d'alerte « heures mensuelles » pour l'essai gratuit
   const pct = Math.floor((etat.sec / plafondSec(plan)) * 100);
   if (pct < SEUIL_ALERTE) return null;
   return { used_hours: Math.floor(etat.sec / 360) / 10, limit_hours: Math.round(plafondSec(plan) / 3600), pct: Math.min(pct, 100) };
