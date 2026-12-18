@@ -1,4 +1,5 @@
 """Banc local. Placer les sources de la maquette à côté d'App dans dictokey/."""
+from datetime import datetime, timedelta
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
@@ -136,8 +137,8 @@ class Banc:
             self.p.clock.set_system_time(NOW)
         for i,(nom,url) in enumerate(zip(NOMS,COUTS)):
             r = next(r for r in routes if r.request.url == url)
-            self.p.clock.set_system_time(instant if not couts else
-                                         instant[:14]+str(int(instant[14:16])+i).zfill(2)+':00Z')
+            at=datetime.fromisoformat(instant)+timedelta(minutes=i if couts else 0)
+            self.p.clock.set_system_time(at)
             data = couts and couts[nom]
             if data is None:
                 r.abort()
@@ -412,7 +413,18 @@ def couts(browser,w,h,shots):
             assert '4 passerelles lues sur 4' in loc('#info summary').inner_text()
             new=values()
             print(w,'mutation',old,new)
-            assert all(a!=e for a,e in zip(old,new)) and new[-1]=='≈ 38,43 $'
+            assert new==['7,04 $','7,83 $','9,88 $','11,88 $','≈ 38,43 $'] and all(a!=e for a,e in zip(old,new))
+            # Une seconde contribution PC, distincte du flux servi par la passerelle PC.
+            pc=data['Android']['apps']['dkpc']
+            date='2027-01-21'
+            pc['jours'][date]=dict(mai2=dict(u=2,n=1,s=10))
+            pc['details'][date]=dict(producteur='dkpc',u=2,couverture=dict(
+                depuis=date,etat='complete',chiffres=1,facturables=1,sans_prix=0))
+            b.batch(lot,couts=data,instant=instant)
+            assert loc('#cout-dkpc .mensuel b').inner_text()=='3,00 $'
+            assert loc('#cumul b').inner_text()=='13,88 $'
+            assert 'passerelle Android : non couvert' in loc('#cout-dkpc .mensuel').inner_text()
+            geometry(p)
             data['Android']=None
             data['PC']['tarifs']['mai2']['usdHeure']=1.23
             b.batch(lot,couts=data,instant=instant)
@@ -421,6 +433,10 @@ def couts(browser,w,h,shots):
             b.batch(lot)
             assert 'Barèmes indisponibles' in loc('#baremes').inner_text()
             assert '$' not in loc('#couts').inner_text()
+        if k=='b':
+            assert not re.search(r'\bcomplet\b',loc('#couts').inner_text())
+        if k=='c':
+            assert '2 écritures manquantes' in loc('#couts').inner_text()
         if k=='d':
             for sel in ['#cout-swp','#cout-prod','#couts .reperes']:
                 assert 'indisponible' in loc(sel).inner_text() and '$' not in loc(sel).inner_text()
@@ -458,6 +474,10 @@ def planche_couts(shots):
     for k,height,label in zip('ab',hauteurs,['Mois complet','Aujourd’hui']):
         x=0
         for w in (412,1400):
+            left,right=shots[w,k]
+            assert left.size==right.size
+            diff=ImageChops.difference(left,right)
+            print(w,k,'pixels différents',sum(n for n,rgb in diff.getcolors(diff.width*diff.height) if rgb!=(0,0,0)))
             for img,side in zip(shots[w,k],['MAQUETTE','RENDU']):
                 draw.text((x+8,y+8),f'{label}   {w} px   {side}',fill='white')
                 out.paste(img,(x,y+28))

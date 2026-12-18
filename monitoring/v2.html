@@ -880,13 +880,16 @@ const passerelles=[['Android','dk'],['PC','dkpc'],['Pro','swp'],['Principale','s
 let couts=[]
 function coutB3(v){
   return v.ok===true && v.fuseau==='Europe/Paris' && v.aujourdhui===jourParis(Date.now()) &&
-    coutValide(v) && (!v.hors_couverture||Array.isArray(v.hors_couverture)) &&
+    coutValide(v) && (v.hors_couverture==null||Array.isArray(v.hors_couverture)&&v.hors_couverture.every(k=>typeof k==='string')) &&
     Object.keys(v.apps).length>0 && Object.values(v.apps).every(a=>
       objet(a.details) && typeof a.producteur==='string' && (!a.depuis?.donnees||dateJour(a.depuis.donnees)) &&
+      Object.values(a.jours).every(m=>Object.values(m).every(x=>x.u>=0 && x.s>=0 && entier(x.n))) &&
       Object.entries(a.details).every(([j,d])=>dateJour(j) && d?.producteur===a.producteur &&
         (d.u===null||Number.isFinite(d.u)&&d.u>=0) && objet(d.couverture) &&
         (!d.couverture.depuis||dateJour(d.couverture.depuis)) &&
-        ['complete','partielle','sans_donnees','non_couverte'].includes(d.couverture.etat)))
+        (['sans_donnees','non_couverte'].includes(d.couverture.etat) ||
+          ['complete','partielle'].includes(d.couverture.etat) &&
+          [d.couverture.facturables,d.couverture.chiffres,d.couverture.sans_prix].every(entier))))
 }
 async function chargerCout(i,lot){
   const [nom,app]=passerelles[i],token=jeton(app)
@@ -905,136 +908,134 @@ function blocCouts(){
      nombres(t['groq-v3'],'usdHeure','minSec') && nombres(t.gemini,'usdMEntree','usdMSortie')
  })
  const t=bareme?.data.tarifs
-const apps=[
- ['dk','DictoKey Android',['Android']],
- ['dkpc','DictoKey PC',['PC','Android']],
- ['swp','SubWhisper Pro',['Pro']],
- ['soustitrage','Sous-titrage',['Principale'],'SubWhisper + Télégramme Vidéo'],
- ['jarvis','Jarvis',['Principale']],
- ['autre','Autres apps',['Principale'],'Sans attribution']
-]
-const iso=d=>new Date(d).toISOString().slice(0,10)
-const moins=(date,n)=>iso(Date.parse(date)-86400000*n)
-const fr=d=>d?d.split('-').reverse().join('/'):'inconnu'
-const somme=(rows,key)=>rows.reduce((n,r)=>n+(r[key]??0),0)
-const nb=(n,k=2)=>n.toLocaleString('fr-FR',{maximumFractionDigits:k})
+ const apps=[
+  ['dk','DictoKey Android',['Android']],
+  ['dkpc','DictoKey PC',['PC','Android']],
+  ['swp','SubWhisper Pro',['Pro']],
+  ['soustitrage','Sous-titrage',['Principale'],'SubWhisper + Télégramme Vidéo'],
+  ['jarvis','Jarvis',['Principale']],
+  ['autre','Autres apps',['Principale'],'Sans attribution']
+ ]
+ const fr=d=>d?d.split('-').reverse().join('/'):'inconnu'
+ const somme=(rows,key)=>rows.reduce((n,r)=>n+(r[key]??0),0)
+ const nb=(n,k=2)=>n.toLocaleString('fr-FR',{maximumFractionDigits:k})
 
-function lire([id,nom,noms,info],j){
- const erreurs=[],flux=[]
- for(const key of noms){
-  const r=sources[key],a=r?.apps?.[id]
-  const cause=couts.some(x=>x.nom===key&&!x.at)?'lecture en cours':!r?.ok?'lecture impossible':r.aujourdhui!==j||r.fuseau!=='Europe/Paris'?'date incompatible':
-    !a?.jours||!a.details||a.producteur!==(key==='Principale'?'principale':id)?'producteur absent ou invalide':''
-  if(cause){erreurs.push('Passerelle '+key+' · '+nom+' — '+cause);continue}
-  if(noms.length>1&&!Object.keys(a.jours).length&&!Object.keys(a.details).length)continue
-  flux.push({key,a,hors:r.hors_couverture||[]})
+ function lireApp([id,nom,noms,info]){
+  const erreurs=[],flux=[]
+  for(const key of noms){
+   const r=sources[key],a=r?.apps?.[id]
+   const cause=couts.some(x=>x.nom===key&&!x.at)?'lecture en cours':!r?.ok?'lecture impossible':r.aujourdhui!==j||r.fuseau!=='Europe/Paris'?'date incompatible':
+     !a?.jours||!a.details||a.producteur!==(key==='Principale'?'principale':id)?'producteur absent ou invalide':''
+   if(cause){erreurs.push('Passerelle '+key+' · '+nom+' — '+cause);continue}
+   if(noms.length>1&&!Object.keys(a.jours).length&&!Object.keys(a.details).length)continue
+   flux.push({key,a,hors:r.hors_couverture||[]})
+  }
+  return {id,nom,info,flux,erreurs}
  }
- return {id,nom,info,flux,erreurs}
-}
-function jour({key,a,hors},date){
- const d=a.details[date],c=d?.couverture,m=a.jours[date]||{},v=Object.values(m)
- const historique=!c?.depuis||date<=c.depuis||c.etat==='non_couverte'
- const suivi=!historique&&['complete','partielle'].includes(c.etat)&&
-   [c.facturables,c.chiffres,c.sans_prix].every(Number.isInteger)
- const ok=suivi&&c.chiffres===c.facturables&&!c.sans_prix&&c.etat==='complete'
- const horsPrix=hors.some(k=>m[k]?.n)
- let u=d?.u??(v.some(x=>x.u>0)?somme(v,'u'):null)
- if((!ok&&u===0)||(!suivi&&!historique&&!horsPrix))u=null
- return {date,key,m,u,ok,suivi,historique:historique&&u!=null,horsPrix,
-   s:somme(v,'s'),nm:somme(v,'nm'),n:somme(v,'n'),est:v.some(x=>x.est),
-   f:suivi?c.facturables:0,q:suivi?c.chiffres:0,p:suivi?c.sans_prix:0}
-}
-function bilan(liste,dates){
- const flux=liste.flatMap(a=>a.flux)
- const rows=flux.flatMap(f=>dates.map(d=>jour(f,d)))
- const erreur=liste.some(a=>a.erreurs.length)
- const jours=dates.filter(d=>liste.every(a=>a.flux.length)&&rows.filter(r=>r.date===d).every(r=>r.suivi))
- const historique=rows.some(r=>r.historique),partiel=rows.some(r=>r.suivi&&!r.ok)
- const q=somme(rows,'q'),f=somme(rows,'f')
- const fraction=q+' sur '+f+(q===1?' chiffrée':' chiffrées')
- const complet=liste.every(a=>a.flux.length)&&jours.length===dates.length&&!partiel&&rows.every(r=>r.ok&&r.u!=null)
- const u=rows.some(r=>r.u!=null)?somme(rows,'u'):null
- const etat=erreur?'indisponible':complet?'complet':historique?'non couvert':
-  partiel?'partiel · '+fraction:u==null?'sans données':jours.length+' j sur '+dates.length+' couverts'
- return {rows,dates,jours,erreur,complet,historique,partiel,fraction,etat,u:erreur||!complet&&u===0?null:u,
-  est:rows.some(r=>r.est),s:somme(rows,'s'),gem:rows.some(r=>r.horsPrix)}
-}
-const usd=u=>(u===0?'0':u<.01?'< 0,01':u.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}))+' $'   // pilote 18/12 : pas de 8 décimales (lisibilité)
-const audio=s=>s<60?nb(s)+' s':s<3600?nb(s/60,1)+' min':nb(s/3600)+' h'
-const fleche='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>'
-function montant(b,projection=false){
- const couleur=b.erreur?'red':b.complet?'ok':b.partiel?'alerte':''
- const statut=projection&&!b.partiel?b.etat+' · '+b.fraction:b.etat
- return `<div class="montant ${b.historique?'ancien':''}">
- ${b.u==null?'':`<b class="${b.est?'reconstitue':''}">${projection||b.est?'≈ ':''}${usd(b.u)}</b>
- <small>transcription seule${projection?'':' · '+audio(b.s).replace(' ',' ')}</small>`}
- <span class="${couleur}">${statut}</span>${b.gem&&!b.erreur?'<small class="gem">Gemini hors couverture</small>':''}</div>`
-}
-function rythme(liste,j){
- const b=bilan(liste,Array.from({length:7},(_,i)=>moins(j,i+1)))
- if(b.erreur)return 'indisponible'
- if(b.jours.length===7&&b.u==null)return 'projection impossible · '+b.fraction
- if(b.jours.length<7)return `projection impossible (${accord(b.jours.length,'jour','jours')} sur 7)`
- const fin=new Date(Date.UTC(+j.slice(0,4),+j.slice(5,7),0)).getUTCDate()
- return montant({...b,u:b.u/7*fin},true)
-}
-function moteurs(b){
- if(b.erreur||!b.jours.length)return 'Ventilation indisponible'
- const rows=b.rows.filter(r=>b.jours.includes(r.date))
- const moteurs=Object.create(null)
- for(const r of rows)for(const [k,v] of Object.entries(r.m)){
-  if(!v.u&&!r.ok)continue
-  const x=moteurs[k]??={u:0,s:0,est:false}
-  x.u+=v.u||0;x.s+=v.s||0;x.est||=!!v.est
+ function jour({key,a,hors},date){
+  const d=a.details[date],c=d?.couverture,m=a.jours[date]||{},v=Object.values(m)
+  const historique=!c?.depuis||date<=c.depuis||c.etat==='non_couverte'
+  const suivi=!historique&&['complete','partielle'].includes(c.etat)&&
+    [c.facturables,c.chiffres,c.sans_prix].every(Number.isInteger)
+  const ok=suivi&&c.chiffres===c.facturables&&!c.sans_prix&&c.etat==='complete'
+  const horsPrix=hors.some(k=>m[k]?.n)
+  let u=d?.u??(v.some(x=>x.u>0)?somme(v,'u'):null)
+  if((!ok&&u===0)||(!suivi&&!historique&&!horsPrix))u=null
+  return {date,key,m,u,ok,suivi,historique:historique&&u!=null,horsPrix,
+    s:somme(v,'s'),nm:somme(v,'nm'),n:somme(v,'n'),est:v.some(x=>x.est),
+    f:suivi?c.facturables:0,q:suivi?c.chiffres:0,p:suivi?c.sans_prix:0}
  }
- const base='sur '+b.jours.length+(b.jours.length===1?' jour couvert':' jours couverts')
- const total=somme(Object.values(moteurs),'u')
- const titre=`<strong>Part du mois</strong> · ${base}`
- if(!somme(rows,'n'))return titre+' · aucune transcription'
- if(!total)return titre+' · répartition indisponible'
- const partiel=rows.some(r=>!r.ok)
- return titre+Object.entries(moteurs).sort((a,b)=>b[1].u-a[1].u).map(([k,x])=>{
-  const pct=x.u/total*100
-  return `<div class="moteur"><div>${safeText(typeof t?.[k]?.nom==='string'?t[k].nom:k)} · ${nb(pct,1)} %
-    <div class="piste"><div style="width:${pct}%"></div></div></div>
-    ${montant({...x,etat:k==='gemini'&&b.gem?'hors couverture':partiel?'base partielle':'complet',complet:!partiel&&k!=='gemini',partiel})}</div>`
- }).join('')
-}
-function provenance(app,periodes){
- if(app.erreurs.length)return app.erreurs.join(' · ')
- if(!app.flux.length)return 'Sans données'
- return app.flux.map(f=>{
-  const mois=bilan([{...app,flux:[f]}],periodes[0][1])
-  const debut=mois.rows.map(r=>f.a.details[r.date]?.couverture?.depuis).find(Boolean)
-  const estim=Object.keys(f.a.jours).filter(d=>d<=j&&Object.values(f.a.jours[d]).some(v=>v.est)).sort()
-  return `<div class="origine"><strong>Passerelle ${f.key}</strong> · démarrage ${fr(debut)}
-   ${f.a.depuis?.donnees?' · historique depuis le '+fr(f.a.depuis.donnees):''}
-   ${estim.length?' · reconstitutions observées du '+fr(estim[0])+' au '+fr(estim.at(-1)):''}
-   ${periodes.map(([label,dates])=>{
-    const b=bilan([{...app,flux:[f]}],dates)
-    return `<p>${label} · ${b.jours.length}/${dates.length} j ${b.jours.length===1?'rapprochable':'rapprochables'} · ${b.rows.some(r=>r.suivi)?b.fraction+' · '+somme(b.rows,'p')+' sans prix':b.etat} · ${somme(b.rows,'nm')} sans durée</p>`
-   }).join('')}</div>`
- }).join('')
-}
-function ligne(liste,id,nom,periodes,groupe=false){
- const [mois,...jours]=periodes.map(([,dates])=>bilan(liste,dates))
- const a=liste[0]
- const doubles=!groupe&&a.flux.length>1
- const cellule=(b)=>montant(b)+(doubles?a.flux.map(f=>{
-   const x=bilan([{...a,flux:[f]}],b.dates)
-   return `<small>passerelle ${f.key} : ${x.complet?x.fraction:x.etat}</small>`
- }).join(''):'')
- return `<details id="cout-${id}" class="${groupe?'groupe':'app'}">
-  <summary><span>${nom}${groupe?'<small>Sous-total du mois</small>':`<small>${a.info||a.flux.map(f=>'Passerelle '+f.key).join(' · ')}</small>`}</span>
-   <div class="mensuel">${cellule(mois)}</div>${fleche}</summary>
-  <div class="contenu"><div class="duoc">${jours.map((b,i)=>`<div>${periodes[i+1][0]}${cellule(b)}</div>`).join('')}</div>
-  <p>Rythme mensuel · 7 jours clos</p>${rythme(liste,j)}
-  <div class="parts">${moteurs(mois)}</div>
-  ${groupe?'':provenance(a,periodes)}</div></details>`
-}
+ function bilan(liste,dates){
+  const flux=liste.flatMap(a=>a.flux)
+  const rows=flux.flatMap(f=>dates.map(d=>jour(f,d)))
+  const erreur=liste.some(a=>a.erreurs.length)
+  const jours=dates.filter(d=>liste.every(a=>a.flux.length)&&rows.filter(r=>r.date===d).every(r=>r.suivi))
+  const historique=rows.some(r=>r.historique),partiel=rows.some(r=>r.suivi&&!r.ok)
+  const q=somme(rows,'q'),f=somme(rows,'f')
+  const fraction=q+' sur '+f+(q===1?' chiffrée':' chiffrées')
+  const complet=liste.every(a=>a.flux.length)&&jours.length===dates.length&&!partiel&&rows.every(r=>r.ok&&r.u!=null)
+  const u=rows.some(r=>r.u!=null)?somme(rows,'u'):null
+  const etat=erreur?'indisponible':complet?'complet':historique?'non couvert':
+   partiel?'partiel · '+fraction:u==null?'sans données':jours.length+' j sur '+dates.length+' couverts'
+  return {rows,dates,jours,erreur,complet,historique,partiel,fraction,etat,u:erreur||!complet&&u===0?null:u,
+   est:rows.some(r=>r.est),s:somme(rows,'s'),gem:rows.some(r=>r.horsPrix)}
+ }
+ const usd=u=>(u===0?'0':u<.01?'< 0,01':u.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}))+' $'   // pilote 18/12 : pas de 8 décimales (lisibilité)
+ const audio=s=>s<60?nb(s)+' s':s<3600?nb(s/60,1)+' min':nb(s/3600)+' h'
+ const fleche=chevron
+ function montant(b,projection=false){
+  const couleur=b.erreur?'red':b.complet?'ok':b.partiel?'alerte':''
+  const statut=projection&&!b.partiel?b.etat+' · '+b.fraction:b.etat
+  return `<div class="montant ${b.historique?'ancien':''}">
+  ${b.u==null?'':`<b class="${b.est?'reconstitue':''}">${projection||b.est?'≈ ':''}${usd(b.u)}</b>
+  <small>transcription seule${projection?'':' · '+audio(b.s).replace(' ',' ')}</small>`}
+  <span class="${couleur}">${statut}</span>${b.gem&&!b.erreur?'<small class="gem">Gemini hors couverture</small>':''}</div>`
+ }
+ function rythme(liste,j){
+  const b=bilan(liste,Array.from({length:7},(_,i)=>moins(j,i+1)))
+  if(b.erreur)return 'indisponible'
+  if(b.jours.length===7&&b.u==null)return 'projection impossible · '+b.fraction
+  if(b.jours.length<7)return `projection impossible (${accord(b.jours.length,'jour','jours')} sur 7)`
+  const fin=new Date(Date.UTC(+j.slice(0,4),+j.slice(5,7),0)).getUTCDate()
+  return montant({...b,u:b.u/7*fin},true)
+ }
+ function moteurs(b){
+  if(b.erreur||!b.jours.length)return 'Ventilation indisponible'
+  const rows=b.rows.filter(r=>b.jours.includes(r.date))
+  const moteurs=Object.create(null)
+  for(const r of rows)for(const [k,v] of Object.entries(r.m)){
+   if(!v.u&&!r.ok)continue
+   const x=moteurs[k]??={u:0,s:0,est:false}
+   x.u+=v.u||0;x.s+=v.s||0;x.est||=!!v.est
+  }
+  const base='sur '+b.jours.length+(b.jours.length===1?' jour couvert':' jours couverts')
+  const total=somme(Object.values(moteurs),'u')
+  const titre=`<strong>Part du mois</strong> · ${base}`
+  if(!somme(rows,'n'))return titre+' · aucune transcription'
+  if(!total)return titre+' · répartition indisponible'
+  const partiel=rows.some(r=>!r.ok)
+  return titre+Object.entries(moteurs).sort((a,b)=>b[1].u-a[1].u).map(([k,x])=>{
+   const pct=x.u/total*100
+   return `<div class="moteur"><div>${safeText(typeof t?.[k]?.nom==='string'?t[k].nom:k)} · ${nb(pct,1)} %
+     <div class="piste"><div style="width:${pct}%"></div></div></div>
+     ${montant({...x,etat:k==='gemini'&&b.gem?'hors couverture':partiel?'base partielle':'complet',complet:!partiel&&k!=='gemini',partiel})}</div>`
+  }).join('')
+ }
+ function provenance(app,periodes){
+  if(app.erreurs.length)return app.erreurs.join(' · ')
+  if(!app.flux.length)return 'Sans données'
+  return app.flux.map(f=>{
+   const mois=bilan([{...app,flux:[f]}],periodes[0][1])
+   const debut=mois.rows.map(r=>f.a.details[r.date]?.couverture?.depuis).find(Boolean)
+   const estim=Object.keys(f.a.jours).filter(d=>d<=j&&Object.values(f.a.jours[d]).some(v=>v.est)).sort()
+   return `<div class="origine"><strong>Passerelle ${f.key}</strong> · démarrage ${fr(debut)}
+    ${f.a.depuis?.donnees?' · historique depuis le '+fr(f.a.depuis.donnees):''}
+    ${estim.length?' · reconstitutions observées du '+fr(estim[0])+' au '+fr(estim.at(-1)):''}
+    ${periodes.map(([label,dates])=>{
+     const b=bilan([{...app,flux:[f]}],dates)
+     return `<p>${label} · ${b.jours.length}/${dates.length} j ${b.jours.length===1?'rapprochable':'rapprochables'} · ${b.rows.some(r=>r.suivi)?b.fraction+' · '+somme(b.rows,'p')+' sans prix':b.etat} · ${somme(b.rows,'nm')} sans durée</p>`
+    }).join('')}</div>`
+  }).join('')
+ }
+ function ligne(liste,id,nom,periodes,groupe=false){
+  const [mois,...jours]=periodes.map(([,dates])=>bilan(liste,dates))
+  const a=liste[0]
+  const doubles=!groupe&&a.flux.length>1
+  const cellule=(b)=>montant(b)+(doubles?a.flux.map(f=>{
+    const x=bilan([{...a,flux:[f]}],b.dates)
+    return `<small>passerelle ${f.key} : ${x.complet?x.fraction:x.etat}</small>`
+  }).join(''):'')
+  return `<details id="cout-${id}" class="${groupe?'groupe':'app'}">
+   <summary><span>${nom}${groupe?'<small>Sous-total du mois</small>':`<small>${a.info||a.flux.map(f=>'Passerelle '+f.key).join(' · ')}</small>`}</span>
+    <div class="mensuel">${cellule(mois)}</div>${fleche}</summary>
+   <div class="contenu"><div class="duoc">${jours.map((b,i)=>`<div>${periodes[i+1][0]}${cellule(b)}</div>`).join('')}</div>
+   <p>Rythme mensuel · 7 jours clos</p>${rythme(liste,j)}
+   <div class="parts">${moteurs(mois)}</div>
+   ${groupe?'':provenance(a,periodes)}</div></details>`
+ }
  const n=+j.slice(-2),mois=Array.from({length:n},(_,i)=>moins(j,i))
  const periodes=[['Mois',mois],['Aujourd’hui',[j]],['Hier',[moins(j,1)]]]
- const liste=apps.map(a=>lire(a,j)),erreurs=liste.flatMap(a=>a.erreurs)
+ const liste=apps.map(lireApp),erreurs=liste.flatMap(a=>a.erreurs)
  const pertes=liste.flatMap(a=>a.flux.flatMap(f=>{
   const r=jour(f,moins(j,1)),ecart=r.f-r.q-r.p
   return ecart>0?[a.nom+' · hier, '+accord(ecart,'écriture manquante','écritures manquantes')]:[]}))
