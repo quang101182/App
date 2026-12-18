@@ -134,6 +134,11 @@ def exercice(browser, largeur, mutation=0):
             data = donnees()
             data["click"]["by_btn_all"] = {}
             assert "aucun clic" in voir("home")
+            data = donnees()
+            data["visit"].update(erreurs=["by_src"], by_src={})
+            voir("acq")
+            assert "Origine des visites inconnue" in texte(".acq-hub")
+            assert page.locator(".acq-recap .kpi-value").nth(2).inner_text() == "120"
         if mutation in (0, 2, 3):
             data = donnees()
             suspendre = not mutation
@@ -154,6 +159,11 @@ def exercice(browser, largeur, mutation=0):
                 voir("st")
                 assert "Alerte" in texte("#az-banner") and "10:15" in texte("#az-banner")
             data = donnees()
+            if not mutation:
+                del data["stt-cout"]["apps"]["swp"]
+                voir("st")
+                assert "Partiel · 9/10" in barre() and "Coûts passerelle Pro" in barre()
+                assert not page.locator(".cout-total").count() and "DictoKey Android" in texte("#cout-bloc")
             data["stt-cout"] = dict(aujourdhui="invalide", apps={})
             voir("st")
             assert "Partiel · 6/10" in barre() and "Frais" not in barre(), "P3"
@@ -178,6 +188,12 @@ def exercice(browser, largeur, mutation=0):
             voir("dk")
             assert "play" in barre() and "Frais" not in barre()
             assert "6" == page.locator(".dk-essential .kpi-value").first.inner_text()
+            data = donnees()
+            data["recettes"] = dict(ok=True, ecritures={})
+            voir("dk")
+            page.evaluate("document.getElementById('dk-receipts').open = true")
+            page.wait_for_function("direct.recettes?.at")
+            assert "recettes" in barre() and "Frais" not in barre()
         if mutation in (0, 5):
             data = donnees()
             voir("acq")

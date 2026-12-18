@@ -1305,7 +1305,7 @@ export default {
             const m = k.name.match(/:src:(.+):total$/);
             if (m) by_src[m[1]] = parseInt(vals[i]) || 0;
           });
-          if (listed.list_complete === false) erreurs.push('by_src');
+          if (listed.list_complete === false || vals.some(v => !/^\d+$/.test(v))) erreurs.push('by_src');
         } catch (e) { by_src = {}; erreurs.push('by_src'); }
       }
       return json({ page, total, today: todayCount, by_src, erreurs });
@@ -1376,11 +1376,15 @@ export default {
           const res = await env.PRO_KV.list({ prefix: listPrefix, cursor });
           await Promise.all(res.keys.map(async (k) => {
             const name = k.name.slice(listPrefix.length).replace(/:total$/, '');
-            if (name) by_btn_all[name] = parseInt(await env.PRO_KV.get(k.name)) || 0;
+            if (name) {
+              const val = await env.PRO_KV.get(k.name);
+              by_btn_all[name] = parseInt(val) || 0;
+              if (!/^\d+$/.test(val) && !erreurs.includes('by_btn_all')) erreurs.push('by_btn_all');
+            }
           }));
           cursor = res.list_complete ? null : res.cursor;
         } while (cursor);
-      } catch (e) { erreurs.push('by_btn_all'); }
+      } catch (e) { if (!erreurs.includes('by_btn_all')) erreurs.push('by_btn_all'); }
       return json({
         page, total: parseInt(totalRaw) || 0, today: parseInt(todayRaw) || 0,
         by_btn: {
