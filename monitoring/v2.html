@@ -343,6 +343,15 @@ h3{font-size:17px;margin:14px 0 6px}
 #reload{border:1px solid #62543d;border-radius:6px;min-height:44px;padding:0 12px;color:var(--gold);font-size:14px}
 a.link{display:inline-flex;align-items:center}
 }
+#estimations,#latences{overflow-wrap:anywhere}
+#estimations .duoc{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+#estimations b,.serie strong{display:block;color:var(--gold);margin:5px 0}
+.series{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:12px}
+.serie{background:#23211e;border:1px solid var(--line);border-radius:8px;padding:14px}
+.serie svg{display:block;width:100%;height:72px;color:var(--gold);margin:10px 0}
+.serie circle{fill:currentColor;stroke:none}
+.serie .mesure{padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.mesure small,.serie span{display:block}
 </style>
 <body>
 <aside><div class="brand">Se7en AI</div><h2>Index</h2><nav></nav></aside>
@@ -371,7 +380,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.4.0</p>
+<p class="note version">v2-1.5.0</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -701,7 +710,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.4.0'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.5.0'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1054,6 +1063,100 @@ async function chargerCout(i,lot){
   render()
 }
 
+const sansRaison='raison non fournie par la passerelle'
+const jourFr=d=>dateJour(d)?d.split('-').reverse().join('/'):'date inconnue'
+function estimations(b,j){
+ const m=b?.mois?.[j.slice(0,7)]
+ const valide=m?.au===j&&['complete','partielle'].includes(m.etat)&&dateJour(b.date_constantes)
+ const prix=x=>Number.isFinite(x)&&x>=0
+ const usd=x=>x.toLocaleString('fr-FR',{maximumFractionDigits:8})+' $'
+ const connu=f=>valide&&f?.disponible===true&&prix(f.usd)&&prix(f.usd_par_appel)&&entier(f.succes)
+ const t=m?.au===j?m.total_android:null
+ const raison=typeof t?.raison==='string'&&t.raison?safeText(t.raison):sansRaison
+ const complet=t?.complet===true&&prix(t.usd)&&m.etat==='complete'&&connu(m.mobile?.llm)&&connu(m.mobile?.traduction)
+ const famille=(titre,f)=>`<div>${titre}${connu(f)?
+   `<b>${usd(f.usd)} estimé</b><small>${f.succes} succès · ${usd(f.usd_par_appel)} par appel</small>`:
+   `<b>Indisponible</b><small>${sansRaison}</small>`}</div>`
+ return `<section id="estimations"><h3>DictoKey Android · mois en cours</h3>
+ <small>Constantes du ${jourFr(b?.date_constantes)}${valide&&m.etat==='partielle'?' · estimations partielles':''}</small>
+ <div class="duoc"><div>Transcription et texte<b>${complet?'Total estimé · '+usd(t.usd):'Total : inconnu'}</b>
+ ${complet?'':'<small>'+raison+'</small>'}</div>
+ ${famille('Réécriture et correction',m?.mobile?.llm)}${famille('Traduction',m?.mobile?.traduction)}</div></section>`
+}
+
+function latences(b,j){
+ if(!b||b.disponible===false)return `<p>Latences indisponibles · ${sansRaison}</p>`
+ const invalide='<p>Réponse de latences invalide</p>'
+ if(b.disponible!==true||b.fin!==j||b.debut!==moins(j,6)||!objet(b.jours))return invalide
+ const operations={transcribe:'Dictée',rewrite:'Réécriture',correct:'Correction',translate:'Traduction'}
+ const issues={succes:'succès',echec:'échec',indetermine:'indéterminé'}
+ const plateformes={mobile:'Android',pc:'PC'}
+ const bornes=b.bornes_ms
+ const seuils=Array.isArray(bornes)&&bornes.length&&bornes.every((x,i)=>entier(x)&&x>(bornes[i-1]??0))
+ const dates=Array.from({length:7},(_,i)=>moins(j,6-i))
+ const series=new Map(),etats=[]
+ for(const [i,d] of dates.entries()){
+   const jour=b.jours[d]
+   if(jour==null)continue
+   const groupes=Array.isArray(jour)?jour:jour.groupes
+   const etat=jour.etat??b.etats?.[d]
+   if(etat==='indisponible'){etats[i]=etat;continue}
+   if(!liste(groupes)||etat!=null&&!['complete','partielle'].includes(etat))return invalide
+   etats[i]=etat??(dateJour(b.depuis)&&d<=b.depuis?'partielle':null)
+   for(const g of groupes){
+     if(!Object.hasOwn(operations,g.operation)||!Object.hasOwn(issues,g.issue)||!Object.hasOwn(plateformes,g.plateforme))return invalide
+     const titre=[operations[g.operation],plateformes[g.plateforme],issues[g.issue]].join(' · ')
+     if(!series.has(titre))series.set(titre,Array(7).fill(null))
+     const points=series.get(titre)
+     if(points[i])return invalide
+     points[i]=g
+   }
+ }
+ const sec=ms=>(ms/1000).toLocaleString('fr-FR',{maximumFractionDigits:6})+' s'
+ const histogramme=g=>seuils&&Array.isArray(g.histogramme)&&g.histogramme.length===bornes.length+1&&
+   g.histogramme.every(entier)&&g.histogramme.reduce((a,x)=>a+x,0)===g.n
+ function tranche(lot,n){
+   if(!lot.every(histogramme))return 'tranche indisponible'
+   let cumul=0
+   for(let i=0;i<=bornes.length;i++){
+     for(const g of lot)cumul+=g.histogramme[i]
+     if(cumul*100>=95*n)return 'P95 · '+(i===bornes.length?'≥ '+sec(bornes[i-1]):
+       '['+sec(bornes[i-1]??0)+' – '+sec(bornes[i])+'[')
+   }
+ }
+ const mesure=g=>g&&entier(g.n)&&g.n>0&&entier(g.somme_ms)&&entier(g.max_ms)&&
+   g.max_ms<=g.somme_ms&&g.somme_ms<=g.n*g.max_ms
+ function chiffres(lot){
+   const n=lot.reduce((a,g)=>a+g.n,0)
+   const somme=lot.reduce((a,g)=>a+g.somme_ms,0)
+   return `${sec(somme/n)} · n = ${n}<small>Max ${sec(Math.max(...lot.map(g=>g.max_ms)))} · ${tranche(lot,n)}</small>`
+ }
+ function courbe(points){
+   const moy=points.map(g=>mesure(g)?g.somme_ms/g.n:null)
+   const pic=Math.max(...moy,1)
+   const y=i=>66-60*moy[i]/pic
+   return '<svg aria-hidden="true" viewBox="0 0 312 72" preserveAspectRatio="none">'+moy.map((v,i)=>{
+     if(v===null)return ''
+     const x=6+i*50
+     return (moy[i-1]==null?'':`<line x1="${x-50}" y1="${y(i-1)}" x2="${x}" y2="${y(i)}"/>`)+
+       `<circle cx="${x}" cy="${y(i)}" r="3.5"/>`
+   }).join('')+'</svg>'
+ }
+ function serie([titre,points]){
+   const lot=points.filter(mesure)
+   const partiel=lot.length<7||etats.includes('partielle')
+   return `<article class="serie"><strong>${titre}</strong>
+    <small>7 jours · ${lot.length}/7 mesurés${partiel?' · résultats partiels':''}</small>
+    ${lot.length?chiffres(lot):'Aucune mesure exploitable'}
+    ${courbe(points)}
+    ${points.map((g,i)=>`<div class="mesure">${dateFr(dates[i])}${i===6?' en cours':''}${etats[i]==='partielle'?' · chiffres partiels':''} · ${mesure(g)?chiffres([g]):
+      etats[i]==='indisponible'?'indisponible':!g?'mesure absente':g.n===0?'trafic nul · n = 0':'mesure invalide'}</div>`).join('')}</article>`
+ }
+ return `<p>DictoKey · ${jourFr(b.debut)} au ${jourFr(j)} en cours · Paris</p>
+ <p class="note">Moyenne des durées observées · n = nombre de mesures. P95 indique la tranche du 95e centile.</p>
+ ${series.size?'<div class="series">'+[...series].map(serie).join('')+'</div>':'<p>Aucune mesure disponible sur les 7 jours.</p>'}`
+}
+
 function blocCouts(){
  const j=jourParis(Date.now())
  const sources=Object.fromEntries(couts.map(r=>[r.nom,r.data]))
@@ -1197,7 +1300,7 @@ function blocCouts(){
  const groupe=(id,nom,l)=>ligne(l,id,nom,periodes,true)+l.map(a=>ligne([a],a.id,a.nom,periodes)).join('')
  const titre=new Date(j).toLocaleDateString('fr-FR',{month:'long',year:'numeric',timeZone:'Europe/Paris'})
  return `<div class="row"><h2>Coûts</h2><small>USD · Paris · ${fr(j)}</small></div>
- <p>Total : inconnu (LLM et traduction à venir)</p>
+ ${estimations(sources.Android?.aujourdhui===j?sources.Android.estimations:null,j)}
  ${erreurs.length?`<p class="red">Cumuls indisponibles<br>${erreurs.join('<br>')}</p>`:''}
  ${pertes.length?'<p class="alerte">'+pertes.join('<br>')+'</p>':''}
  <div class="reperes">
@@ -1221,7 +1324,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.4.0'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.5.0'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1245,6 +1348,8 @@ function render(){
     <details class="body" id="azure"><summary>Ressources Azure ${chevron}</summary>
     <div class="source">${az.detail}</div></details>
     <section id="couts">${blocCouts()}</section>
+    <details class="body" id="latences"><summary>Latences ${chevron}</summary>
+    ${latences(couts[0]?.data?.latences,jourParis(Date.now()))}</details>
     <details class="body" id="diagnostic"><summary>Diagnostic DictoKey ${chevron}</summary>${diag.html}</details>`
   for(const id of ouverts)if(document.getElementById(id))document.getElementById(id).open=true
   if(index>=0)document.getElementById(parent.id)?.querySelectorAll('button,summary')[index]?.focus({preventScroll:true})
@@ -1565,7 +1670,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.4.0'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.5.0'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2159,7 +2264,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.4.0'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.5.0'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
