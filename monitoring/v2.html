@@ -20,7 +20,7 @@ h2{font:400 30px/1.2 Atelier2;margin:18px 0 9px}
 small,.note,footer{font-size:14px;color:var(--dim)}
 b,time,.num,.entry i{font:500 1em/1.2 Atelier1,monospace}
 svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-#refresh,#close{display:flex;align-items:center;gap:7px;border:1px solid #62543d;border-radius:6px;min-height:44px;padding:0 12px;color:var(--gold);font-size:14px}
+#refresh,#relire,#close{display:flex;align-items:center;gap:7px;border:1px solid #62543d;border-radius:6px;min-height:44px;padding:0 12px;color:var(--gold);font-size:14px}
 summary{list-style:none;padding:15px 0;border-bottom:1px solid var(--line);font-size:17px;font-weight:600;flex-wrap:wrap}
 summary::-webkit-details-marker{display:none}
 summary svg{color:var(--gold)}
@@ -92,7 +92,7 @@ body:has(dialog[open]){overflow:hidden}
  main{padding:13px 16px calc(var(--bar) + 14px)}
  h1{font-size:23px}
  h2{font-size:26px;margin:12px 0 5px}
- #refresh{padding:0 8px;gap:5px}
+ #refresh,#relire{padding:0 8px;gap:5px}
  #refresh svg{width:17px}
  summary{padding:10px 0;gap:9px;font-size:16px}
  #dots{order:3;width:100%;justify-content:space-between;gap:2px}
@@ -122,8 +122,62 @@ body:has(dialog[open]){overflow:hidden}
 .card,.goals a,.stats>div,#todo strong{min-width:0;overflow-wrap:anywhere}
 #periods,.version{margin-top:7px}
 .version{text-align:center}
-#refresh:disabled{opacity:.6}
+#refresh:disabled,#relire:disabled{opacity:.6}
 @media(min-width:1051px){.entry{flex-wrap:wrap;gap:2px 8px;padding:8px 0}}
+:root{--green:#94c49d;--orange:#ffac61}
+#st button:not(#relire),#confirm button{border:1px solid #62543d;border-radius:6px;min-height:44px;padding:6px 12px;color:var(--gold)}
+#st button:disabled{cursor:default;color:var(--dim)}
+#st button:disabled{border-color:var(--line)!important}
+#states{border-top:1px solid var(--line)}
+article{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;padding:14px 0;border-bottom:1px solid var(--line);align-items:center}
+article strong{font-size:18px}
+article .state{justify-self:end;font-weight:600;display:flex;align-items:center;gap:8px}
+.state:before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+.ok{color:var(--green)}
+.red{color:var(--red)}
+.warn{color:var(--orange)}
+.gray,.silent,.absent{color:var(--dim)}
+.wide,.gauge,.incident{grid-column:1/-1}
+.gauge{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--dim)}
+#st .track{flex:1;max-width:180px}
+#st .track i{display:block;height:100%;background:var(--gold);min-width:1px}
+.incident,#notice{border-left:3px solid var(--gold);background:#29251e;padding:10px 12px;margin-top:6px}
+.incident{border-color:var(--red)}
+.incident button{margin-top:8px}
+#notice{position:sticky;top:0;z-index:1;overflow-wrap:anywhere}
+#dock{z-index:2}
+.end{text-align:right}
+#detail{display:grid;gap:12px;align-items:start}
+#st .card summary{border:0;padding:0;min-height:48px}
+#st summary small{display:block;font-weight:400;margin-top:3px}
+#st .card p,.body p,#info p{margin:8px 0;font-size:15px}
+.route{border-block-start:1px solid var(--line);margin:14px 0;padding-top:12px}
+.period{margin-top:8px;color:var(--dim);font-size:14px}
+.period strong{color:var(--ink)}
+.period b{color:var(--ink)}
+.source{display:block;font-size:14px;color:var(--dim);overflow-wrap:anywhere;margin:4px 0 12px}
+#confirm h2{margin-top:0}
+#confirm .row{margin-top:18px}
+#confirm #send{background:var(--gold);color:#191816;font-weight:600}
+@media(min-width:761px){
+ #detail{grid-template-columns:repeat(2,minmax(0,1fr))}
+ article{grid-template-columns:1.2fr 1fr 1fr 2fr;gap:6px 18px;padding:18px 0}
+ article .state{justify-self:start}
+ article .end{text-align:left}
+ article .gauge,article .scope{grid-column:4;grid-row:1/3}
+ article strong,article .state{grid-row:1/3}
+ article .age{grid-column:3;grid-row:2}
+ article .engine{grid-column:3;grid-row:1}
+ #confirm{margin:auto;border-radius:12px}
+}
+@media(max-width:760px){
+ article{grid-template-columns:auto auto}
+ article strong{font-size:17px}
+ .gauge{gap:9px}
+}
+#st{overflow-wrap:anywhere}
+#st .card:hover{border-color:#49443c}
+@media(min-width:761px) and (max-width:950px){#st .card{padding:17px 20px}}
 </style>
 <body>
 <aside><div class="brand">Se7en AI</div><h2>Index</h2><nav></nav></aside>
@@ -152,23 +206,30 @@ body:has(dialog[open]){overflow:hidden}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.0.0</p>
+<p class="note version">v2-1.1.0</p>
+</main>
+<main id="st" hidden>
+<header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
+<div id="notice" role="status" hidden></div>
+<div id="view">Chargement des lectures…</div>
+<footer><a href="monitoring-v2.html#st">coûts (ancien écran)</a></footer>
 </main>
 <nav id="dock" aria-label="Accès rapide"></nav>
 <dialog aria-label="Tous les écrans"><div class="row"><h2>Tous les écrans</h2><button id="close">Fermer</button></div><nav></nav></dialog>
+<dialog id="confirm" aria-labelledby="question"><h2 id="question"></h2><p></p><div class="row"><button id="cancel">Annuler</button><button id="send">Confirmer</button></div></dialog>
 <script>
 const $ = selector => document.querySelector(selector)
 const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>'
 const arrow = icon('M4 12h16m-7-7 7 7-7 7')
 const screens = {
   home:'Vue d’ensemble', liens:'Mes apps et liens', dk:'DictoKey', dkpc:'PC Windows',
-  swp:'SubWhisper Pro', sv:'StoryVoice', acq:'Acquisition', st:'Moteurs et coûts',
+  swp:'SubWhisper Pro', sv:'StoryVoice', acq:'Acquisition', st:'Santé',
   factory:'Factory', studio:'Studio'
 }
 
 const menu = Object.entries(screens).map(([id,name],i) =>
   (id==='factory'?'<h2>Archives</h2>':'')+'<a class="entry" href="#'+id+'"><i>'+
-  String(i+1).padStart(2,'0')+'</i>'+name+(i?'<small>ancien écran</small>':'')+'</a>'
+  String(i+1).padStart(2,'0')+'</i>'+name+(i&&id!=='st'?'<small>ancien écran</small>':'')+'</a>'
 ).join('')
 $('aside nav').innerHTML = $('dialog nav').innerHTML = menu
 $('#dock').innerHTML = '<a href="#home">'+icon('M3 10 12 3l9 7v11h-7v-7h-4v7H3z')+'Accueil</a>'+
@@ -179,10 +240,9 @@ document.querySelectorAll('.card .row').forEach(el=>el.innerHTML+=arrow)
 $('#all').onclick=()=>$('dialog').showModal()
 $('#close').onclick=()=>$('dialog').close()
 
-const legacy = id => 'monitoring-v2.html#'+id
+const legacy = id => id==='st'?'#st':'monitoring-v2.html#'+id
 document.querySelectorAll('a').forEach(link=>{
-  if(link.hash==='#home') link.setAttribute('aria-current','page')
-  else link.href=legacy(link.hash.slice(1))
+  if(!['#home','#st'].includes(link.hash)) link.href=legacy(link.hash.slice(1))
   link.addEventListener('click',()=>$('dialog').close())
 })
 
@@ -446,14 +506,15 @@ function render(rows,tokens,now){
   produits(data,tokens,jour,now)
   objectifs(data,now,jour,rate,tokens.dk)
 }
+const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_token')?.trim()
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.0.0'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.1.0'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
-    tokens[key]=localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_token')?.trim()
+    tokens[key]=jeton(key)
   }
   const specs=sources(now)
   // Le bilan Google est inclus dans monitoring, sans requête supplémentaire.
@@ -474,7 +535,266 @@ async function actualiser(){
   $('#refresh').disabled=false
 }
 $('#refresh').onclick=actualiser
-actualiser()
+
+// Santé · les données privées restent en mémoire pendant la visite.
+const sante=(()=>{
+const chevron=icon('M5 9l7 7 7-7')
+const noms=['DictoKey Android','DictoKey PC','SubWhisper Pro','Principale']
+const portees=['Android et PC servis par cette passerelle','PC Windows uniquement','MAI et Groq, essais inclus','Jarvis · PC et smartphone']
+const court=id=>id==='mai2'?'MAI':id==='groq'?'Groq':safeText(id||'')
+const paris=(at,options)=>new Date(at).toLocaleString('fr-FR',{timeZone:'Europe/Paris',...options})
+const jour=at=>paris(at,{day:'2-digit',month:'2-digit'})
+const heure=at=>paris(at,{hour:'2-digit',minute:'2-digit'})
+const date=at=>!at?'date inconnue':jour(at)+' à '+heure(at)
+const z=at=>new Date(at).toISOString().slice(11,16)
+const age=at=>Math.floor((Date.now()-Date.parse(at))/60000)
+const fraicheur=at=>'il y a '+(age(at)>=60?Math.floor(age(at)/60)+' h':age(at)+' min')
+
+const echecs=w=>w.echecs_techniques+w.quotas_fournisseur
+const recentes=g=>[g['30min'],g.aujourdhui,g.hier].filter(Boolean)
+const dernier=dates=>dates.filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]
+const technique=e=>e && e.origine!=='interne' && (['quota','reseau'].includes(e.cause) ||
+  e.statut_initial>=500 || [408,429].includes(e.statut_initial))
+function panne(g){
+  const fenetres=recentes(g)
+  const erreur=dernier(fenetres.map(w=>w.derniere_erreur).filter(technique).map(e=>e.at))
+  const succes=dernier(fenetres.map(w=>w.dernier_succes_at))
+  const m=g['30min']
+  return erreur && (!succes||Date.parse(erreur)>Date.parse(succes)) &&
+    (echecs(g.aujourdhui)>=3 || (echecs(m)>=2 && m.succes===0))
+}
+const demarrage=d=>d.sante.couverture.depuis && paris(d.sante.couverture.depuis,{dateStyle:'short'})===paris(Date.now(),{dateStyle:'short'})
+function connu(d){
+  const g=d.garde
+  if(g?.coupe!=null)return 'coupé'
+  if(d.sante.groupes.some(x=>x.moteur===d.engine && panne(x)))return 'cassé'
+  if(d.sante.groupes.some(({aujourdhui:w})=>echecs(w)>=3 && echecs(w)/(w.succes+echecs(w))>=.1)
+     || (g?.seuil_s>0 && g.retenu_s>=.8*g.seuil_s)
+     || (g?.qualite_collecte==='degradee' && !demarrage(d)))return 'à surveiller'
+  return 'fonctionne'
+}
+function verdict({data,lu,erreur}){
+  if(erreur || !data?.ok || !Number.isFinite(Date.parse(lu)) || Date.now()-Date.parse(lu)>=900000 ||
+     data.sante?.couverture?.etat!=='observee')return 'inconnu'
+  return connu(data)
+}
+
+const teinte={'fonctionne':'ok','à surveiller':'warn','cassé':'red','coupé':'red','inconnu':'gray'}
+const source=nom=>`<span class="source">source à brancher : ${nom}</span>`
+const inactif=texte=>`<button disabled>${texte}</button> <small>non branché</small>`
+const volume=s=>!Number.isFinite(s)?'inconnu':s<60?s+' s':(s/3600).toLocaleString('fr-FR',{maximumFractionDigits:2})+' h'
+function jauge(g){
+  if(g?.prise_en_charge===false)return '<small class="wide scope">pas de coupe-circuit sur cette passerelle</small>'
+  if(!g?.seuil_s || g.retenu_s==null)return '<small class="wide scope">Coupe-circuit illisible</small>'
+  return `<div class="gauge" title="Volume retenu / seuil"><span>${g.coupe?'Arrêt':'Garde active'} · ${volume(g.retenu_s)} / ${volume(g.seuil_s)}</span>
+    <span class="track" aria-hidden="true"><i style="width:${Math.min(100,100*g.retenu_s/g.seuil_s)}%"></i></span></div>`
+}
+function motif(r){
+  if(r.attente)return 'Lecture en cours…'
+  if(r.erreur && !r.lu)return r.erreur+' · aucune lecture valide'
+  if(r.erreur)return `${r.erreur} depuis ${z(r.tentative)} — dernière lecture valide ${fraicheur(r.lu)} (${z(r.lu)}) UTC`
+  if(!r.data?.ok||!r.lu)return 'Lecture indisponible'
+  return (Date.now()-Date.parse(r.lu)>=900000?`Lecture périmée · lu il y a ${age(r.lu)} min`:'Couverture inconnue')+' · dernière lecture à '+heure(r.lu)+
+    (r.data.sante?.couverture?.etat==='observee'?' : '+connu(r.data):'')
+}
+function bascules(d,i){
+  return (d.moteurs||[]).map((m,k)=>m.id===d.engine?'':
+    `<br><button data-ligne="${i}" data-choix="${k}">Basculer sur ${court(m.id)}</button>`).join('')
+}
+function ligne(r,i){
+  const v=verdict(r),d=r.data
+  let html=`<article id="etat${i}"><strong>${noms[i]}</strong><span class="state ${teinte[v]}">${v}</span>`
+  if(v==='inconnu')return html+`<small class="wide">${motif(r)}</small></article>`
+  const g=d.garde,c=g?.coupe
+  html+=`<small class="engine">${court(d.engine)} sélectionné</small><small class="age end">Lu ${fraicheur(r.lu)}</small>${jauge(g)}`
+  if(g?.qualite_collecte==='degradee')html+=demarrage(d)?
+    `<small class="wide">collecte démarrée le ${date(d.sante.couverture.depuis)}</small>`:
+    '<small class="wide warn">collecte incomplète</small>'
+  if(c)html+=`<div class="incident">${jour(c.at)} · ${z(c.at)} UTC · ${volume(c.heures*3600)} à l’arrêt<br>
+    <small>${portees[i]}</small><br>${g.reprise_possible && g.coupure_id?`<button data-reprise="${i}">Reprendre</button>`:'Reprise indisponible'}</div>`
+  if(v==='cassé'){
+    const x=d.sante.groupes.find(x=>x.moteur===d.engine && panne(x))
+    const e=recentes(x).map(w=>w.derniere_erreur).filter(technique).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at))[0]
+    const recent=echecs(x['30min'])>=2 && !x['30min'].succes
+    html+=`<div class="incident">${court(x.moteur)} · ${echecs(recent?x['30min']:x.aujourdhui)} échecs ${recent?'en 30 min':'aujourd’hui'} · ${safeText(e.statut_initial||'réseau')} à ${z(e.at)} UTC
+      ${bascules(d,i)}</div>`
+  }
+  return html+'</article>'
+}
+function bilan(w,titre){
+  if(!w||(!w.tentatives&&!Object.values(w.refus_internes).some(Boolean)))
+    return `<div class="period absent">${titre} · aucun événement</div>`
+  const e=w.derniere_erreur,a=w.attribution
+  let t=`<div class="period"><strong>${titre}</strong> · `
+  if(!w.tentatives)t+='0 tentative'
+  else t+=`<b>${w.succes} / ${w.tentatives}</b> succès sur tentatives
+    <br>Échecs techniques <b>${w.echecs_techniques}</b> · Quotas fournisseur <b>${w.quotas_fournisseur}</b>`
+  if(w.indetermines)t+=`<div class="silent">${w.indetermines} ${w.indetermines===1?'réponse':'réponses'} sans texte (silence probable)</div>`
+  for(const [cause,n] of Object.entries(w.refus_internes))t+=`<br>Refus interne · ${safeText(cause)} × ${safeText(n)}`
+  if(a && w.tentatives)t+=`<br>${safeText(a.entete+a.origine)} sur ${w.tentatives} prouve l’app · ${safeText(a.defaut)} par défaut`
+  if(e)t+=`${w.indetermines && !Object.keys(w.refus_internes).length?'':'<br>'}${date(e.at)} · ${safeText(e.statut_initial||'réseau')} · ${safeText(e.cause.replaceAll('_',' '))}`
+  return t+'</div>'
+}
+function route(x){
+  const succes=dernier(recentes(x).map(w=>w.dernier_succes_at))
+  return `<section class="route"><strong>${court(x.moteur)||'Sans moteur'} · ${safeText(x.plateforme)}</strong>
+    <br><small>${succes?(x['30min'].tentatives?'Dernier succès le ':'aucune dictée depuis le ')+date(succes):'Aucun succès observé'}</small>
+    ${bilan(x['30min'],'30 min')}${bilan(x.aujourdhui,'Aujourd’hui')}${bilan(x.hier,'Hier')}</section>`
+}
+function fiche(r,i){
+  if(verdict(r)==='inconnu')return `<div class="card"><strong>${noms[i]}</strong><p>${motif(r)}</p></div>`
+  const d=r.data,s=d.sante,g=d.garde,c=d.changed,e=d.last_error
+  const autres=(d.moteurs||[]).filter(m=>m.id!==d.engine)
+  return `<details class="card" id="fiche${i}"><summary><span>${noms[i]}<small>${safeText(d.label)} · ${d.par_defaut?'valeur de repli':'configuré'}</small></span>${chevron}</summary>
+    <p>${portees[i]}${i===3?' · personnel':' · production'}</p>
+    <p class="gray">Couverture observée depuis le ${date(s.couverture.depuis)} (Paris). Les comptes portent sur la période observée uniquement.</p>
+    ${s.hors_perimetre?'<p>'+s.hors_perimetre.map(x=>({assemblyai:'AssemblyAI non suivi',deepgram:'Deepgram non suivi',audio_non_reconnu:'audio non reconnu exclu'}[x])).join(' · ')+'</p>':''}
+    ${g?.seuil_s?`<p>Jour UTC · ${volume(g.compteur_s)} au total<br>Retenu depuis la base · ${volume(g.retenu_s)} sur ${volume(g.seuil_s)}</p>`:''}
+    ${g?.coupe?g.coupe.seuilHeures?'Seuil historique '+g.coupe.seuilHeures+' h':source('garde.coupe.seuilHeures'):''}
+    ${s.groupes.map(route).join('')}
+    ${autres.filter(m=>!s.groupes.some(x=>x.moteur===m.id)).map(m=>`<p class="absent">${safeText(m.label)} · aucun événement</p>`).join('')}
+    ${s.groupes.some(x=>x.moteur===d.engine)?'':`<p class="absent">${safeText(d.label)} · aucun événement</p>`}
+    ${c?`<p>${date(c.at)} · ${court(c.from)} → ${court(c.to)} · ${safeText(c.source)}</p>`:''}
+    ${e?`<p>Historique MAI · ${date(e.ts)} · HTTP ${safeText(e.status)} · erreur interne</p>`:''}
+    ${d.exceptions_fixes?`<p>Exceptions Groq · ${safeText(d.exceptions_fixes.langues_groq.join(', '))} · ${safeText(d.exceptions_fixes.formats_groq)}</p>`:''}
+    ${verdict(r)==='cassé'?'':bascules(d,i)}
+    </details>`
+}
+let lectures=[], timer, generation=0, action=false
+const catalogue=sources(Date.now())
+const specs=['dk','dkpc','swp','jarvis'].map(id=>catalogue.find(s=>s.key==='engine-'+id))
+const view=$('#view')
+function render(){
+  const ouverts=[...view.querySelectorAll('details[open]')].map(e=>e.id)
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.1.0'
+
+  const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
+  const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
+  view.innerHTML=`<details id="info"><summary>${valides.length} passerelles lues sur 4 · 3 sources à brancher ${chevron}</summary>
+    <p>${valides.length} sources lues sur 7 (4 passerelles, Azure, monitoring DictoKey et rapport OEM). Azure et Infra en attente de raccordement. Date commune indisponible.</p>
+    ${lectures.map((r,i)=>`<p>${noms[i]} · ${r.erreur||r.attente?motif(r):r.lu?'réponse du '+date(r.lu)+' Paris':'lecture absente'}</p>`).join('')}
+    ${inactif('Auto au retour après 5 min')}</details>
+    <h2>Passerelles et coupe-circuits</h2>
+    <div id="states">${lectures.map(ligne).join('')}</div>
+    <div id="infoAzure"><p class="note" style="margin-top:12px">Azure : 3 ressources à l'état inconnu · surveillance non prouvée</p>
+    <p class="note">coût inconnu / non couvert</p></div>
+    <h2>Moteurs</h2>
+    <p class="note" style="margin-bottom:10px">DictoKey · ${!dk[0]?'choix Android inconnu':!dk[1]?'choix PC inconnu':dk[0]===dk[1]?'choix commun':'choix mixtes'} · Bascule manuelle</p>
+    <div id="detail">${lectures.map(fiche).join('')}</div>
+    <details class="body" id="azure"><summary>Ressources Azure ${chevron}</summary>
+    <p>Compte, groupe, application, dernier état daté et conseil</p>${source('azure-etat')}
+    ${inactif('Rouvrir')}</details>
+    <details class="body" id="diagnostic"><summary>Diagnostic DictoKey ${chevron}</summary>
+    <p>20 erreurs récentes hors quota · date Paris, opération, statut et cause</p>${source('mon.errors.recent')}
+    <p>Bannières OEM signalées · 7 jours clos · 1 par appareil et par jour · 15 marques au plus</p>${source('ga.attribution_v2617.oem_kill_brand')}
+    <p>Langues renseignées · toutes plateformes · 7 jours UTC · nombre et part des langues connues · au-delà de 8 langues, les 7 premières et Autres</p>${source('mon.summary.transcribe.top_langs')}</details>`
+  for(const id of ouverts)if(document.getElementById(id))document.getElementById(id).open=true
+  $('#relire').disabled=action||lectures.some(r=>r.attente)
+  if(action)view.querySelectorAll('button').forEach(b=>b.disabled=true)
+}
+
+// Les champs numériques sont interpolés uniquement après validation.
+function valide(d){
+  return d.ok===true && typeof d.engine==='string' && !!d.engine &&
+    (!d.moteurs || liste(d.moteurs)&&d.moteurs.every(m=>typeof m.id==='string'&&m.id.trim())) &&
+    (!d.exceptions_fixes || Array.isArray(d.exceptions_fixes.langues_groq)) &&
+    (!d.garde?.coupe || d.sante?.couverture?.etat!=='observee' || Number.isFinite(Date.parse(d.garde.coupe.at))) &&
+    liste(d.sante?.groupes) && d.sante.groupes.every(x=>['30min','aujourdhui','hier'].every(k=>{
+      const w=x[k],e=w?.derniere_erreur
+      return nombres(w,'tentatives','succes','echecs_techniques','quotas_fournisseur','indetermines') &&
+        objet(w.refus_internes) && (!e || typeof e.cause==='string' && Number.isFinite(Date.parse(e.at)))
+    }))
+}
+async function charger(i,lot){
+  const spec=specs[i], token=jeton(spec.app)
+  const row=token?await lire({...spec,valide},token):null
+  if(lot!==generation)return
+  lectures[i]=row?.donnees?{data:row.donnees,lu:new Date(row.date).toISOString()}:
+    {erreur:token?'injoignable ou réponse invalide':'accès indisponible',tentative:row?.tentative,lu:lectures[i].lu}
+  render()
+}
+function relire(){
+  $('#notice').hidden=true
+  const lot=++generation
+  lectures=specs.map((_,i)=>({attente:true,lu:lectures[i]?.lu}))
+  render()
+  specs.forEach((_,i)=>charger(i,lot))
+}
+const modal=$('#confirm')
+$('#cancel').onclick=()=>modal.close()
+$('#relire').onclick=relire
+function message(t){
+  $('#notice').textContent=t
+  $('#notice').hidden=false
+}
+async function envoyer(i,lecture,cible){
+  modal.close()
+  if(action||lecture!==lectures[i]||verdict(lecture)==='inconnu')return message('Lecture périmée, recharge et vérifie')
+  const spec=specs[i],lot=generation,token=jeton(spec.app)
+  if(!token)return message('Accès indisponible')
+  const url=new URL(spec.url)
+  if(!cible)url.searchParams.set('reprendre','1')
+  const body=cible?{engine:cible.id,source:'dashboard'}:{coupure_id:lecture.data.garde.coupure_id}
+  action=true
+  render()
+  message('Envoi en cours…')
+  try{
+    const r=await fetch(url,{method:'POST',cache:'no-store',signal:AbortSignal.timeout(90000),
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)})
+    const j=await r.json().catch(()=>null)
+    if(lot!==generation)return
+    if(!cible&&r.status===409)return message('la coupure a changé, recharge et vérifie')
+    if(!r.ok||!j?.ok||(cible?j.engine!==cible.id:!j.repris))return message('Action non confirmée · HTTP '+r.status)
+    message((cible?'Bascule confirmée':'Reprise confirmée')+' · '+noms[i])
+    lectures[i]={attente:true,lu:lecture.lu}
+    render()
+    await charger(i,lot)
+  }catch{
+    if(lot===generation)message('Action non confirmée, recharge et vérifie')
+  }finally{
+    if(lot===generation){action=false;render()}
+  }
+}
+view.onclick=e=>{
+  const b=e.target.closest('button:not(:disabled)')
+  if(!b)return
+  const i=Number(b.dataset.reprise??b.dataset.ligne),lecture=lectures[i]
+  const d=lecture.data,g=d.garde,cible=d.moteurs?.[b.dataset.choix]
+  if(!cible && b.dataset.reprise==null)return
+  $('#question').textContent=cible?'Basculer sur '+(cible.label||cible.id)+' ?':'Reprendre '+noms[i]+' ?'
+  $('#confirm p').textContent='Pour tous les utilisateurs · '+noms[i]+' · '+portees[i]+'. '+(cible?
+    'Passer de '+(d.label||d.engine)+' à '+(cible.label||cible.id)+'.'+(i===2?' AssemblyAI reste hors périmètre.':''):
+    volume(g.retenu_s)+' retenues sur '+volume(g.seuil_s)+'. Vérifier la cause. Le cumul du jour devient la base.')
+  $('#send').onclick=()=>envoyer(i,lecture,cible)
+  modal.showModal()
+  $('#cancel').focus()
+}
+return {
+  ouvrir(){relire();timer=setInterval(render,60000)},
+  fermer(){clearInterval(timer);generation++;modal.close();action=false;lectures=[];view.replaceChildren();$('#send').onclick=null}
+}
+})()
+
+let courante
+function naviguer(){
+  const id=location.hash==='#st'?'st':'home'
+  if(courante===id)return
+  if(courante==='st')sante.fermer()
+  courante=id
+  $('#home').hidden=id!=='home'
+  $('#st').hidden=id!=='st'
+  document.title=screens[id]+' · Se7en AI'
+  for(const a of document.querySelectorAll('nav a')){
+    if(a.hash==='#'+id)a.setAttribute('aria-current','page')
+    else a.removeAttribute('aria-current')
+  }
+  scrollTo(0,0)
+  if(id==='st')sante.ouvrir()
+  else if(!$('#stamp').textContent)actualiser()
+}
+addEventListener('hashchange',naviguer)
+naviguer()
+
 </script>
 <!--
 Atelier0 (SourceSans3)

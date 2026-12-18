@@ -169,13 +169,14 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
             if width == 412:
                 await page.screenshot(path=PREUVES/"sources-412.png")
             await page.locator("summary").click()
-            nav = "aside" if width == 1400 else "dialog"
-            if nav == "dialog":
+            nav = "aside" if width == 1400 else "dialog[aria-label]"
+            if nav == "dialog[aria-label]":
                 await page.click("#all")
             assert await page.locator(nav).is_visible()
             links = await page.locator(nav+" a").evaluate_all("aa=>aa.map(a=>[a.getAttribute('href'),a.innerText])")
+            assert ["#st", "08Santé"] in [[url, "".join(name.split())] for url,name in links]
             assert [url for url, name in links[1:] if "ancien écran" in name] == [
-                "monitoring-v2.html#"+k for k in "liens dk dkpc swp sv acq st factory studio".split()]
+                "monitoring-v2.html#"+k for k in "liens dk dkpc swp sv acq factory studio".split()]
             if width == 412:
                 await page.screenshot(path=PREUVES/"tout-412.png")
         if cas == "http503":
