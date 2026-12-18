@@ -1,0 +1,204 @@
+"""Banc Chromium isolé. python monitoring/test_v2_accueil.py"""
+import asyncio
+from datetime import date, timedelta
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.async_api import async_playwright
+from test_l0_p0_simule import donnees
+
+ROOT = Path(__file__).parent
+PREUVES = ROOT / "preuves-v2"
+HTML = (ROOT / "v2.html").read_text(encoding="utf8")
+URL = "https://simulation.invalid/v2.html"
+CAS = ("complet", "echec", "moteur", "appareil", "play", "activation", "jetons", "invalide")
+MUTATIONS = [
+    ("echec", "if(!result.length && etat.sources.every", "if(true || etat.sources.every", "M1"),
+    ("complet", "utilisateurs : journée UTC", "utilisateurs : journée de Paris", "M2"),
+    ("invalide", "strong.textContent=n??'inconnu'", "strong.textContent=n??0", "M3"),
+]
+
+
+def jeu(cas):
+    d = donnees()
+    j = date(2026, 12, 18)
+    jour = lambda n: (j - timedelta(days=n)).isoformat()
+    mon = d["monitoring"]
+    mon["dau"]["daily"] = [dict(date=jour(i), by_platform=dict(mobile=n)) for i, n in enumerate((19, 20))]
+    mon["subscriptions_google"].update(as_of=jour(2), active=7)
+    if cas == "invalide":
+        del mon["daily"]
+    d["stt-cout"].update(aujourdhui=jour(0), apps=dict(dk=dict(jours={
+        jour(0): {"a": dict(n=250, u=1, s=80), "b": dict(n=2, u=.5, s=2)},
+        jour(1): {"a": dict(n=241, u=1, s=90)}, "2026-11-30": {"b": dict(n=1, u=10, s=5)}})))
+    d["playstore-stats"]["aggregated"]["last_data_date"] = jour(
+        {"play": 5, "seuils": 3}.get(cas, 1))
+    steps = d["funnel"]["funnels"]["premiere_dictee"]["rows"]
+    base, first = {"activation": (94, 33), "seuils": (10, 4)}.get(cas, (200, 83))
+    for row in steps:
+        if row["breakdown"] == "RESERVED_TOTAL":
+            row["users"] = base if row["step"].startswith("1.") else first
+    ids = [f"simulation-{i}" for i in range(3)]
+    d["devices"]["devices"] = [dict(deviceId=k, deviceModel="Galaxy S24", createdAt=jour(i)+"T09:00:00Z")
+                                for i, k in enumerate(ids)]
+    counts = {}
+    if cas in ("appareil", "seuils"):
+        counts = {ids[0]: dict(mis_de_cote_clavier=2, sans_champ=2 if cas == "appareil" else 0),
+                  ids[1]: dict(mis_de_cote_clavier=2), ids[2]: dict(insere_declare=9)}
+    d["insertions"] = dict(total=sum(sum(c.values()) for c in counts.values()), depuis=jour(29),
+                           pages=1, par_appareil=counts, par_issue={}, par_version={}, par_android={},
+                           par_signal={}, par_modele={})
+    if cas == "moteur":
+        d["stt-engine"]["garde"]["coupe"] = True
+    if cas in ("quota", "panne"):
+        mon["errors"]["recent"] = [dict(endpoint="transcribe", ts=jour(0)+"T11:58:00Z",
+                                       status=429, code="daily_limit", provider=cas == "panne")]
+    d["overview"].update(customers_list=[dict(plan=p, revoked=False) for p in ("pro", "trial")])
+    d["licences"]["licences"] = [dict(payant=True)]
+    return d
+
+
+async def exercice(browser, cas, width, html=HTML, mutation=False):
+    height = {412: 915, 884: 1000, 1400: 900}[width]
+    ctx = await browser.new_context(viewport=dict(width=width, height=height),
+                                    service_workers="block", timezone_id="Europe/Paris")
+    try:
+        page = await ctx.new_page()
+        page.set_default_timeout(4500)
+        erreurs, appels = [], []
+        page.on("pageerror", lambda e: erreurs.append(str(e)))
+        page.on("console", lambda m: erreurs.append(m.text) if m.type == "error" else None)
+        tokens = [] if cas == "public" else ["admin"]
+        if cas in ("tous", "jarvis"):
+            tokens += ["swp", "dkpc", "st"]
+        await ctx.add_init_script(f"""for(const t of {tokens})
+          localStorage.setItem('monitoring_'+t+'_token',crypto.randomUUID())""")
+        await page.clock.set_fixed_time("2026-12-18T12:00:00Z")
+        data = jeu(cas)
+
+        async def route(r):
+            req = r.request
+            if req.url == URL:
+                return await r.fulfill(body=html, content_type="text/html; charset=utf-8")
+            u = urlsplit(req.url)
+            key = u.path.split("/")[-1]
+            appels.append((req.url, req.method, "authorization" in req.headers))
+            if cas == "tous":
+                await asyncio.sleep(.300)
+            if cas == "jarvis" and u.query == "app=jarvis":
+                payload = dict(data[key], garde=dict(coupe=True))
+            else:
+                payload = data.get(key, {})
+            await r.fulfill(json=payload, status=(503 if cas == "http503" else 202) if cas in ("echec", "http503") and key == "leads_stats" else 200,
+                            headers={"Access-Control-Allow-Origin": "*"})
+
+        await ctx.route("**/*", route)
+        await page.goto(URL)
+        await page.wait_for_function("!document.querySelector('#refresh').disabled")
+        ms = await page.evaluate("""async()=>{await document.fonts.ready
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+          return Math.ceil(performance.now())}""")
+        texte = lambda sel: page.locator(sel).inner_text()
+        action = await texte("#todo")
+        status = await texte("#status")
+        duo = await texte(".duo")
+        if cas in ("echec", "invalide", "http503"):
+            assert "Rien à faire" not in action, "M1"
+            nom = "Leads" if cas != "invalide" else "Monitoring"
+            assert "Vérifier "+nom in action and nom in status, (status, action)
+            assert await page.locator(f'#dots .bad[title="{nom}"]').count() == 1
+        elif cas in ("moteur", "jarvis", "panne"):
+            assert action.startswith("Voir les moteurs")
+            assert ("Panne" if cas == "panne" else "Coupe-circuit") in action
+        elif cas == "appareil":
+            assert "Galaxy S24" in action and "4 échecs d’insertion sur 30 j" in action
+        elif cas == "play":
+            assert "13/12" in action and "5 jours" in action
+        elif cas == "activation":
+            assert "35 %" in action and "28 j" in action
+        else:
+            assert action == "Rien à faire aujourd’hui", (status, action)
+        if tokens:
+            assert "utilisateurs : journée UTC · dictées : journée de Paris" in await texte("#periods"), "M2"
+            if cas == "invalide":
+                assert await texte(".duo div:first-child strong") == "inconnu", "M3"
+            else:
+                assert all(x in duo for x in ["19", "hier 20", "252", "hier 241"]), duo
+                assert "16/12" in await texte(".goals") and "3,03 $" in await texte(".goals")
+            if cas == "complet":
+                assert await texte("#rate") == "41,5 %"
+                assert await page.locator("#fill").evaluate("e=>e.style.width") == "41.5%"
+        else:
+            assert "données publiques seulement" in status
+            assert "non suivi ici" in await texte("#android")
+        if len(tokens) < 2:
+            for sel in ("#pc", "#swp"):
+                assert "non suivi ici" in await texte(sel)
+        else:
+            assert await page.locator("#pc b").all_inner_texts() == ["3", "1"]
+            assert await page.locator("#swp b").all_inner_texts() == ["2", "1", "2"]
+            assert "ce mois" in await texte("#swp") and "30 j" in await texte("#pc")
+        total = {0: 12, 1: 20, 4: 27}[len(tokens)]
+        assert len(appels) == len(set(appels)) == total, appels
+        assert all(m == "GET" and auth == ("/admin/" in url) for url, m, auth in appels)
+        assert all(urlsplit(url).path.split("/")[-1] in data for url, _, _ in appels)
+        assert await page.locator("#dots .off").count() == 28-total-bool(tokens)
+        assert await page.locator("#dots .pending").count() == 0
+        if cas not in ("echec", "invalide", "http503"):
+            assert f"{total+bool(tokens)} sources lues sur {total+bool(tokens)}" in status
+        geo = await page.evaluate("""()=>{
+          const bottom=q=>Math.ceil(document.querySelector(q).getBoundingClientRect().bottom)
+          const bar=document.querySelector('#dock').getBoundingClientRect()
+          return [document.documentElement.scrollWidth-innerWidth,bottom('summary'),
+            bottom('#todo>:first-child'),bottom('#android'),bar.height?bar.top:innerHeight]}""")
+        assert geo[0] == 0 and (width != 412 or max(geo[1:4]) <= geo[4]), geo
+        if cas == "tous":
+            assert ms < 2000, ms
+        if not mutation and (cas in CAS or cas in ("tous", "public")):
+            await page.screenshot(path=PREUVES/f"{cas}-{width}.png")
+        if cas == "tous":
+            await page.locator("summary").click()
+            assert await page.locator("#readings time").count() == 28
+            await page.locator("summary").click()
+            nav = "aside" if width == 1400 else "dialog"
+            if nav == "dialog":
+                await page.click("#all")
+            assert await page.locator(nav).is_visible()
+            links = await page.locator(nav+" a").evaluate_all("aa=>aa.map(a=>[a.getAttribute('href'),a.innerText])")
+            assert [url for url, name in links[1:] if "ancien écran" in name] == [
+                "monitoring-v2.html#"+k for k in "liens dk dkpc swp sv acq st factory studio".split()]
+            if width == 412:
+                await page.screenshot(path=PREUVES/"tout-412.png")
+        if cas == "http503":
+            assert len(erreurs) == 1 and "status of 503" in erreurs[0], erreurs
+        else:
+            assert not erreurs, erreurs
+        print(cas, width, "état/action/carte/limite", *geo[1:], "ms", ms, "erreurs", len(erreurs))
+    finally:
+        await ctx.close()
+
+
+async def main():
+    PREUVES.mkdir(exist_ok=True)
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True)
+        for cas, avant, apres, preuve in MUTATIONS:
+            assert HTML.count(avant) == 1
+            try:
+                await exercice(browser, cas, 412, HTML.replace(avant, apres), True)
+            except AssertionError as e:
+                if str(e) != preuve:
+                    raise
+                print(preuve, "ROUGE")
+            else:
+                raise AssertionError("Mutation sans effet "+preuve)
+        for width in (412, 1400, 884):
+            for cas in ((*CAS, "tous", "public", "http503") if width != 884 else ("tous",)):
+                await exercice(browser, cas, width)
+        for cas in ("quota", "panne", "seuils", "jarvis"):
+            await exercice(browser, cas, 412)
+        await browser.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
