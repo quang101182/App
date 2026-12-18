@@ -223,9 +223,9 @@ def run(browser, w, h, k, shots):
     for s in (*expected.get(k,('Transcription opérationnelle','Surveiller · parcours d’activation','1 échec')),
               'au total · bulle · 30 j UTC','indisponible · 28 j clos' if k=='c' else '54 / 122 · 44,26 % · 28 j clos'):
         assert s in loc('#verdict').inner_text(),loc('#verdict').inner_text()
-    assert 'v2-1.7.0' in loc('#date').inner_text()
+    assert 'v2-1.7.1' in loc('#date').inner_text()
     assert 'accès privé' in loc('#reads').text_content()
-    assert not loc('dialog a[href="monitoring-v2.html#dk"]').count()   # v2-1.7.0 : bascule, plus d'accès à l'ancien écran
+    assert not loc('dialog a[href="monitoring-v2.html#dk"]').count()   # v2-1.7.1 : bascule, plus d'accès à l'ancien écran
     assert not loc('#scenario').count()
     assert loc('#rest > details > summary').all_text_contents()==['Activation et usage','Abonnements et départs','Canaux et Play']
     if k=='e':
@@ -249,6 +249,15 @@ def run(browser, w, h, k, shots):
     if k=='c':
         sabotage('#verdict small:last-child','textContent','1ʳᵉ dictée · 0 · 28 j clos',missing)
     if k=='a':
+        # v2-1.7.1 : nuit calme (0 tentative en 30 min, données lues) ⇒ « Transcription calme », jamais « inconnue »
+        avant=[dict(x['30min']) for x in data['stt-engine']['sante']['groupes']]
+        for x in data['stt-engine']['sante']['groupes']:
+            x['30min'].update(tentatives=0,succes=0,echecs_techniques=0)
+        refresh()
+        assert 'Transcription calme' in loc('#verdict').inner_text() and 'inconnue' not in loc('#verdict').inner_text(),loc('#verdict').inner_text()
+        for x,v in zip(data['stt-engine']['sante']['groupes'],avant): x['30min']=v
+        refresh()
+        assert 'Transcription opérationnelle' in loc('#verdict').inner_text(),loc('#verdict').inner_text()
         assert 'Réécriture76' in loc('#usage').text_content()
         count=sum(d['createdAt'][:7]==jour(0)[:7] and d['createdAt'][:10]<=jour(1)
                   for d in data['devices']['devices'][:36])
@@ -306,7 +315,7 @@ def run(browser, w, h, k, shots):
         assert len(set(requests))==42,len(set(requests))
         print(w,'mutation 1 → 7, fiche 6, Intervenir, GA4 partielle, 42 routes avec paramètres')
         assert '83 dictées' in loc('#activity').text_content()
-        assert len(requests)==14*5+28,Counter(requests)
+        assert len(requests)==14*7+28,Counter(requests)
         loc('#pages button').first.click()
         loc('#sort').select_option(index=2)
         assert loc('.device').first.get_attribute('id')=='dev0'
