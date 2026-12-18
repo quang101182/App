@@ -44,3 +44,4 @@ HTTP 200, JSON, sans `ok:false` ni erreur déclarée. Les lectures obligatoires 
 - NON VÉRIFIÉ en production. La copie contient seulement `dictokey/privacy.html` sous `dictokey` (`Get-ChildItem dictokey -Name`). H3333–3334 suppose les codes daily_limit, daily_limit_exceeded ou daily_limit_reached sur statut 429, hors fournisseur identifié. Le banc simule daily_limit. Un code absent ou différent reste une erreur. Contrat réel à confronter à la passerelle DictoKey parallèle.
 - Le calcul de fraîcheur date la lecture locale. Le tri serveur des erreurs récentes signalé par l’audit reste hors lot. L’ancienne passerelle pro sans champ erreurs ne permet pas de reconnaître un détail vide renvoyé après panne.
 
+Mesure par Get-Date -Format o le 18/12/2026, heure de Paris, de 14:23:28.3718351 à 14:36:17.6744801, durée 00:12:49.3026450.
