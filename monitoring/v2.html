@@ -393,7 +393,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.7.1</p>
+<p class="note version">v2-1.7.2</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -432,7 +432,7 @@ const arrow = icon('M4 12h16m-7-7 7 7-7 7')
 const screens = {
   home:'Vue d’ensemble', liens:'Mes apps et liens', dk:'DictoKey', dkpc:'PC Windows',
   swp:'SubWhisper Pro', acq:'Acquisition', st:'Santé',
-  sv:'StoryVoice', factory:'Factory', studio:'Studio'   // archives (v2-1.7.1 : StoryVoice suspendu le 09/12, rangé ici)
+  sv:'StoryVoice', factory:'Factory', studio:'Studio'   // archives (v2-1.7.2 : StoryVoice suspendu le 09/12, rangé ici)
 }
 
 const titresSuivi={dkpc:'DictoKey PC',swp:screens.swp,acq:screens.acq}
@@ -440,7 +440,7 @@ const moderne=id=>['st','dk','liens',...Object.keys(titresSuivi)].includes(id)
 const menu = Object.entries(screens).map(([id,name],i) =>
   (id==='sv'?'<h2>Archives</h2>':'')+'<a class="entry" href="#'+id+'"><i>'+
   String(i+1).padStart(2,'0')+'</i>'+name+(i&&!moderne(id)?'<small>ancien écran</small>':'')+'</a>'
-).join('')   // v2-1.7.1 (bascule validée par Quang le 18/12 23:47) : plus d'accès « ancien écran » pour les écrans refaits
+).join('')   // v2-1.7.2 (bascule validée par Quang le 18/12 23:47) : plus d'accès « ancien écran » pour les écrans refaits
 $('aside nav').innerHTML = $('dialog nav').innerHTML = menu
 $('#dock').innerHTML = '<a href="#home">'+icon('M3 10 12 3l9 7v11h-7v-7h-4v7H3z')+'Accueil</a>'+
   '<a href="#dk">'+icon('M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1m-7 8v4')+'DictoKey</a>'+
@@ -722,7 +722,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.7.1'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.7.2'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1383,7 +1383,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.7.1'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.7.2'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1553,7 +1553,8 @@ function flag(code){
     CH:'<path fill="#e33030" d="M0 0h18v12H0z"/><path fill="white" d="M8 2h2v3h3v2h-3v3H8V7H5V5h3z"/>',
     CA:'<path fill="#df3434" d="M0 0h4v12H0zM14 0h4v12h-4zM9 1l1 3 2-1-1 3 2 0-3 3H9.5v2h-1V9H8L5 6h2L6 3l2 1z"/>'
   }
-  if(!marks[code])return code==="—"?"":String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt(0)))
+  // v2-1.7.2 : Windows n'affiche pas les drapeaux émoji ⇒ image flagcdn comme l'ancienne page ; échec de chargement ⇒ l'image disparaît, le code reste écrit à côté
+  if(!marks[code])return /^[A-Z]{2}$/.test(code||'')?'<img src="https://flagcdn.com/20x15/'+code.toLowerCase()+'.png" width="17" height="13" alt="" style="vertical-align:-2px;border-radius:2px" onerror="this.remove()">':''
   return `<svg aria-hidden="true" viewBox="0 0 18 12" style="width:17px;height:11px;background:white;stroke:none">${marks[code]}</svg>`
 }
 const keys=['insere_declare',...issues]
@@ -1703,7 +1704,7 @@ function health(){
   const broken=fresh&&engines.some(x=>x.moteur===v.engine&&x.aujourdhui&&x['30min']&&panne(x))
   const cut=fresh&&objet(g?.coupe)
   return {mobile,engines,covered,broken,cut,g,unknown:groups.some(x=>x.plateforme==='inconnue'),
-    // v2-1.7.1 : « calme » (données lues, aucune tentative depuis 30 min, la nuit par exemple) n'est plus confondu avec « inconnue » (données manquantes)
+    // v2-1.7.2 : « calme » (données lues, aucune tentative depuis 30 min, la nuit par exemple) n'est plus confondu avec « inconnue » (données manquantes)
     calme:covered&&!!g&&('coupe' in g)&&engines.every(x=>entier(x['30min']?.tentatives)&&x['30min'].tentatives===0),
     quiet:!covered||!g||!('coupe' in g)||!engines.some(x=>entier(x['30min']?.succes)&&x['30min'].succes>0)}
 }
@@ -1731,7 +1732,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.7.1'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.7.2'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2325,7 +2326,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.7.1'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.7.2'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2543,7 +2544,7 @@ function comptesLiens(src){
 
 async function ouvrirLiens(){
  const main=$('#liens')
- main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.7.1</small></header><div role="status">Lecture de la liste…</div>'
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.7.2</small></header><div role="status">Lecture de la liste…</div>'
  const vue=main.lastElementChild
  try{
    const r=await fetch('data/liens.json',{cache:'no-store'})

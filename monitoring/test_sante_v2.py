@@ -249,7 +249,7 @@ def sources(browser,size,lot):
     b=Banc(browser,size,HTML)
     loc,p=b.loc,b.p
     b.batch(lot,True)
-    assert 'v2-1.7.1' in loc('#lecture').inner_text()
+    assert 'v2-1.7.2' in loc('#lecture').inner_text()
     assert not loc('#diagnostic[open]').count()
     for sel in ['#info','#azure','#diagnostic']:
         loc(sel+' summary').click()
@@ -348,7 +348,7 @@ def sources(browser,size,lot):
 def navigation(loc):
     assert not loc('#scenario, #st a[href="monitoring-v2.html#st"]').count()
     for menu in ('aside','dialog'):
-        assert not loc(menu+' nav a[href="monitoring-v2.html#st"]').count()   # v2-1.7.1 : bascule, ancien écran des coûts retiré
+        assert not loc(menu+' nav a[href="monitoring-v2.html#st"]').count()   # v2-1.7.2 : bascule, ancien écran des coûts retiré
 
 
 def capture(page):
@@ -390,7 +390,7 @@ def couts(browser,w,h,shots):
         b.batch(lot,k=='a',couts=data,instant=instant)
         navigation(loc)
         assert '1 passerelle lue sur 4' in loc('#info summary').inner_text()
-        assert 'v2-1.7.1' in loc('#lecture').inner_text()
+        assert 'v2-1.7.2' in loc('#lecture').inner_text()
         geometry(p)
         if w!=884 and k in 'ab':
             shots[w,k]=[capture(x) for x in (ref,p)]

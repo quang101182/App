@@ -63,7 +63,7 @@ def jeu(k):
         age = [2, 9, 24, 46, 87, 135][i] if i < 6 else i*i*18
         ident = f"TEST·{4 if i == 5 else i:03d}"+('B' if i == 5 else 'A')+'·fiction'
         devices.append(dict(deviceId=ident, deviceModel=['Pixel 9','Galaxy S24','Redmi Note 13','Pixel 8a','Galaxy A54'][i%5],
-                            country=['FR','BE','CA','CH'][i%4], androidVersion=str(16-i%3),
+                            country=['FR','BE','CA','CH','DE'][i%5], androidVersion=str(16-i%3),
                             appVersion='2.83.1' if i%3 == 2 else '2.83.0', tier='free' if not i or ghost else tier,
                             effectiveTier=None if ghost or i == 35 else tier, effectiveTierAt=iso(age),
                             lastSeen=None if i == 35 else iso(age), createdAt=iso(age if ghost else age+1440*(i%11+2))))
@@ -142,13 +142,15 @@ def jeu(k):
             d[key] = dict(ok=False)
     return now, d, jour
 
+PNG=__import__('base64').b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNg+A8AAAEBAQBeLvajAAAAAElFTkSuQmCC')
+
 def run(browser, w, h, k, shots):
     now, data, jour = jeu(k)
     p = browser.new_page(viewport=dict(width=w,height=h), timezone_id='Europe/Paris', service_workers='block')
     p.set_default_timeout(5000)
     p.clock.set_fixed_time(now)
     p.add_init_script("localStorage.setItem('monitoring_admin_token',crypto.randomUUID())")
-    errors, requests, outside = [], [], []
+    errors, requests, outside, flags = [], [], [], []
     p.on('pageerror',lambda e: errors.append(e.stack))
     p.on('console',lambda m: errors.append(m.text) if m.type=='error' else None)
 
@@ -156,6 +158,9 @@ def run(browser, w, h, k, shots):
         req = route.request
         if req.url==URL:
             return route.fulfill(content_type='text/html; charset=utf-8',body=HTML)
+        if req.url.startswith('https://flagcdn.com/20x15/'):   # v2-1.7.2 : drapeaux en image (comme l'ancienne page), servis localement
+            flags.append(req.url.rsplit('/',1)[-1])
+            return route.fulfill(content_type='image/png',body=PNG)
         base = DK if req.url.startswith(DK) else PUBLIC
         key = req.url.removeprefix(base)
         if (req.method!='GET' or key not in data or (base==PUBLIC)!=(key in INITIAL[3:5])
@@ -223,9 +228,9 @@ def run(browser, w, h, k, shots):
     for s in (*expected.get(k,('Transcription opérationnelle','Surveiller · parcours d’activation','1 échec')),
               'au total · bulle · 30 j UTC','indisponible · 28 j clos' if k=='c' else '54 / 122 · 44,26 % · 28 j clos'):
         assert s in loc('#verdict').inner_text(),loc('#verdict').inner_text()
-    assert 'v2-1.7.1' in loc('#date').inner_text()
+    assert 'v2-1.7.2' in loc('#date').inner_text()
     assert 'accès privé' in loc('#reads').text_content()
-    assert not loc('dialog a[href="monitoring-v2.html#dk"]').count()   # v2-1.7.1 : bascule, plus d'accès à l'ancien écran
+    assert not loc('dialog a[href="monitoring-v2.html#dk"]').count()   # v2-1.7.2 : bascule, plus d'accès à l'ancien écran
     assert not loc('#scenario').count()
     assert loc('#rest > details > summary').all_text_contents()==['Activation et usage','Abonnements et départs','Canaux et Play']
     if k=='e':
@@ -249,7 +254,7 @@ def run(browser, w, h, k, shots):
     if k=='c':
         sabotage('#verdict small:last-child','textContent','1ʳᵉ dictée · 0 · 28 j clos',missing)
     if k=='a':
-        # v2-1.7.1 : nuit calme (0 tentative en 30 min, données lues) ⇒ « Transcription calme », jamais « inconnue »
+        # v2-1.7.2 : nuit calme (0 tentative en 30 min, données lues) ⇒ « Transcription calme », jamais « inconnue »
         avant=[dict(x['30min']) for x in data['stt-engine']['sante']['groupes']]
         for x in data['stt-engine']['sante']['groupes']:
             x['30min'].update(tentatives=0,succes=0,echecs_techniques=0)
@@ -367,6 +372,7 @@ def run(browser, w, h, k, shots):
         assert sorted(requests)==sorted(INITIAL[3:5])
         assert not loc('.device').count() and 'TEST·' not in loc('#dk').text_content()
         print(w,'axes isolés, incohérence rejetée, coupure, panne, préférence, accès absent OK')
+    assert flags and all(f.endswith('.png') and len(f)==6 for f in flags),flags   # v2-1.7.2 : drapeaux en image
     assert not errors and not outside,(errors,outside)
     p.close()
 
