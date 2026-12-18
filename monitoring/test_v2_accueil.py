@@ -26,6 +26,8 @@ def jeu(cas):
     mon = d["monitoring"]
     mon["dau"]["daily"] = [dict(date=jour(i), by_platform=dict(mobile=n)) for i, n in enumerate((19, 20))]
     mon["subscriptions_google"].update(as_of=jour(2), active=7)
+    if cas == "minuit":
+        mon["dau"]["daily"].reverse()
     if cas == "invalide":
         del mon["daily"]
     d["stt-cout"].update(aujourdhui=jour(0), apps=dict(dk=dict(jours={
@@ -153,12 +155,19 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
             bottom('#todo>:first-child'),bottom('#android'),bar.height?bar.top:innerHeight]}""")
         assert geo[0] == 0 and (width != 412 or max(geo[1:4]) <= geo[4]), geo
         if cas == "tous":
+            assert await page.locator("#android strong").all_inner_texts() == ["19", "252"]
+            assert await page.locator("#status").is_visible() and await page.locator("#todo strong").is_visible()
             assert ms < 2000, ms
         if not mutation and (cas in CAS or cas in ("tous", "public")):
             await page.screenshot(path=PREUVES/f"{cas}-{width}.png")
+        if cas == "complet" and width == 412 and not mutation:
+            await page.evaluate("window.scrollTo(0,document.body.scrollHeight)")
+            await page.screenshot(path=PREUVES/"bas-412.png")
         if cas == "tous":
             await page.locator("summary").click()
             assert await page.locator("#readings time").count() == 28
+            if width == 412:
+                await page.screenshot(path=PREUVES/"sources-412.png")
             await page.locator("summary").click()
             nav = "aside" if width == 1400 else "dialog"
             if nav == "dialog":
@@ -178,6 +187,26 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
         await ctx.close()
 
 
+async def planches(browser):
+    ref = ROOT.parent / "_ref" / "accueil-v2.html"
+    if not ref.exists():
+        return
+    page = await browser.new_page(viewport=dict(width=412, height=915))
+    await page.goto(ref.resolve().as_uri())
+    await page.evaluate("document.fonts.ready")
+    await page.screenshot(path=PREUVES/"maquette-412.png")
+    await page.set_viewport_size(dict(width=824, height=552))
+    for nom, cases, height in [("comparaison", ["maquette", "complet"], 552),
+                               ("actions", list(CAS), 260)]:
+        await page.set_viewport_size(dict(width=824, height=height*len(cases)//2))
+        await page.set_content('<body style="margin:0;display:grid;grid-template-columns:repeat(2,412px)">'+
+            ''.join(f'<div style="height:{height}px;overflow:hidden"><img src="{(PREUVES / (c+"-412.png")).resolve().as_uri()}"></div>'
+                    for c in cases))
+        assert await page.evaluate("Array.from(document.images).every(i=>i.naturalWidth===412)")
+        await page.screenshot(path=PREUVES/f"{nom}.png")
+    await page.close()
+
+
 async def main():
     PREUVES.mkdir(exist_ok=True)
     async with async_playwright() as pw:
@@ -195,8 +224,9 @@ async def main():
         for width in (412, 1400, 884):
             for cas in ((*CAS, "tous", "public", "http503") if width != 884 else ("tous",)):
                 await exercice(browser, cas, width)
-        for cas in ("quota", "panne", "seuils", "jarvis"):
+        for cas in ("quota", "panne", "seuils", "jarvis", "minuit"):
             await exercice(browser, cas, 412)
+        await planches(browser)
         await browser.close()
 
 

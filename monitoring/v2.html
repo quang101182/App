@@ -264,7 +264,7 @@ function activation(v){
   const [base,n]=dkSteps(v?.funnels.premiere_dictee).get('RESERVED_TOTAL')||[]
   return entier(base)&&base>0&&entier(n)&&n<=base?100*n/base:null
 }
-function sources(){
+function sources(now){
   const specs=[]
   function publique(key,nom,url,valide){
     specs.push({key,nom,url,valide,vue:'acq'})
@@ -284,13 +284,15 @@ function sources(){
   function admin(key,nom,path,app='dk',valide=contrats[key],vue=app){
     specs.push({key,nom,url:bases[app]+'/admin/'+path,app,valide,vue})
   }
-  admin('mon','Monitoring','monitoring?period=7d&advanced=1')
+  admin('mon','Monitoring','monitoring?period=7d&advanced=1','dk',v=>
+    contrats.mon(v)&&v.dau.daily.length>0&&
+    (!v.dau.daily.some(d=>d.date!=null)||v.dau.daily.some(d=>d.date===utc(now))))
   admin('stats','Estimations','stats','dk',v=>contrats.stats(v)&&Number.isFinite(estimations(v)))
   admin('dev','Appareils','devices')
   admin('ins','Insertions','insertions','dk',bilan)
   admin('play','Rapports Play','playstore-stats')
   admin('fun','Activation','funnel?days=28','dk',v=>contrats.fun(v)&&(v.days==null||v.days===28)&&activation(v)!=null)
-  admin('cout','Dictées et coûts','stt-cout')
+  admin('cout','Dictées et coûts','stt-cout','dk',v=>contrats.cout(v)&&v.aujourdhui===paris(now))
   admin('usage','Usage PC','usage?jours=30','dkpc',v=>contrats.usage(v)&&v.jours===30)
   admin('licences','Licences PC','licences','dkpc')
   admin('swp','SubWhisper Pro','swp/overview','swp')
@@ -340,7 +342,7 @@ const utc=ms=>new Date(ms).toISOString().slice(0,10)
 const moins=(jour,n)=>utc(Date.parse(jour)-n*86400000)
 const dateFr=iso=>iso.slice(8,10)+'/'+iso.slice(5,7)
 const heure=ms=>new Date(ms).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Paris'})
-const pct=n=>n.toLocaleString('fr-FR',{maximumFractionDigits:1})+' %'
+const pct=n=>n<40&&n>=39.95?'moins de 40 %':n.toLocaleString('fr-FR',{maximumFractionDigits:1})+' %'
 
 // Priorité a → e, plafond de 3. f attend la fin de toutes les lectures.
 function actions(etat){
@@ -356,7 +358,7 @@ function actions(etat){
   const age=(Date.parse(etat.jour)-Date.parse(etat.play))/86400000
   if(age>3) add('Chiffres Play du '+dateFr(etat.play)+' : à recontrôler','Rapport vieux de '+age+' jours','dk')
   if(etat.activation!=null&&etat.activation<40)
-    add('Regarder l’accueil de l’app (activation '+pct(Math.min(39.9,Math.round(etat.activation)))+')','Sous le seuil de 40 % sur 28 j','dk')
+    add('Regarder l’accueil de l’app (activation '+pct(etat.activation>=39.5?etat.activation:Math.round(etat.activation))+')','Sous le seuil de 40 % sur 28 j','dk')
   if(!result.length && etat.sources.every(s=>!s.attendue||s.etat==='lue'))
     add('Rien à faire aujourd’hui')
   return result.slice(0,3)
@@ -376,11 +378,13 @@ function couverture(rows,publicOnly){
     (s.source==='play'&&s.date?' du '+dateFr(s.donnees.aggregated.last_data_date):'')+'</span><time>'+
     (!s.attendue?'Non suivie':s.date?heure(s.date):s.tentative?'Échec '+heure(s.tentative):'Lecture…')+'</time></p>').join('')
 }
-function produits(data,tokens,jour){
+function produits(data,tokens,jour,now){
   const duo=$('.duo')
   duo.hidden=!tokens.dk
   $('#periods').textContent=tokens.dk?'utilisateurs : journée UTC · dictées : journée de Paris':'— non suivi ici'
-  const mobile=i=>data.mon?.dau.daily[i]?.by_platform.mobile
+  const daily=data.mon?.dau.daily||[]
+  const mobile=i=>(daily.some(d=>d.date!=null)?
+    daily.find(d=>d.date===moins(utc(now),i)):daily[i])?.by_platform.mobile
   function dictees(j){
     const moteurs=Object.values(data.cout?.apps.dk.jours[j]||{})
     return moteurs.length?moteurs.reduce((n,m)=>n+m.n,0):null
@@ -439,7 +443,7 @@ function render(rows,tokens,now){
   $('#todo').innerHTML=todo.map(a=>a.id?
     '<a href="'+legacy(a.id)+'"><div><strong class="'+(a.incident?'fault':'')+'">'+safeText(a.titre)+'</strong><small>'+safeText(a.motif)+'</small></div>'+arrow+'</a>':
     '<p>'+icon('M4 12l5 5L20 6')+'<strong>'+a.titre+'</strong></p>').join('')||'<p>Lecture en cours…</p>'
-  produits(data,tokens,jour)
+  produits(data,tokens,jour,now)
   objectifs(data,now,jour,rate,tokens.dk)
 }
 async function actualiser(){
@@ -451,7 +455,7 @@ async function actualiser(){
   for(const key of Object.keys(bases)){
     tokens[key]=localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_token')?.trim()
   }
-  const specs=sources()
+  const specs=sources(now)
   // Le bilan Google est inclus dans monitoring, sans requête supplémentaire.
   const google={key:'google',nom:'Abonnements Google',app:'dk',vue:'dk',
     valide:g=>g.ok&&nombres(g,'active','new_in_period','cancelled_in_period')&&dateJour(g.as_of)}
