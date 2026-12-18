@@ -294,6 +294,55 @@ h3{font-size:17px;margin:14px 0 6px}
 #dkRefresh{border:1px solid #62543d;border-radius:6px;min-height:44px;padding:0 10px;color:var(--gold);font-size:14px}
 #date{font-size:13px}
 }
+#suivi{overflow-wrap:anywhere;
+button:disabled{opacity:.45;cursor:default}
+.links,.spread{justify-content:space-between}
+.links button,.link{font-size:14px;color:var(--gold);min-height:42px;padding:0 2px}
+#hero{margin-top:13px;border-block:1px solid var(--line);padding-bottom:10px}
+#verdict{border-left:3px solid var(--gold);background:#29251e;padding:10px 12px}
+#verdict.alert{border-color:var(--red);background:#302220}
+.alert strong,.alert .link{color:var(--red)}
+#verdict .link{display:block;text-align:left;min-height:32px}
+#verdict small{display:block}
+summary:after{content:"＋";color:var(--gold);font:20px "Segoe UI";margin-left:auto}
+details[open]>summary:after{content:"−"}
+summary{min-height:46px}
+.block>summary{font:400 26px/1.2 Atelier2}
+.block{margin-bottom:10px}
+#list,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,302px),1fr));gap:10px;align-items:start}
+.device,.box{border:1px solid var(--line);background:#191816;border-radius:7px;padding:0 12px 10px}
+p{margin:7px 0}
+h3{font-size:17px;margin:14px 0 6px}
+.line{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-bottom:1px solid #38352f;padding:8px 0;font-size:15px}
+.line span:last-child{text-align:right}
+.grid{margin:10px 0}
+#sources summary{font-size:14px;color:var(--dim)}
+#sources[open]{margin-bottom:12px}
+@media(min-width:761px){
+ #hero{display:grid;grid-template-columns:1.25fr 1fr;align-items:center;gap:24px;padding:12px 0}
+}
+.block>summary small{font:14px "Segoe UI";margin-left:5px}
+
+#hero{padding-block:14px}
+.measure{padding:0 0 14px}
+#number{font:500 60px/1.1 Atelier1;letter-spacing:-.05em;margin:4px 0}
+#number.absent{font:600 26px "Segoe UI";letter-spacing:0;color:var(--dim)}
+#reason{margin-bottom:0}
+#action .link,#access,.link{min-height:44px}
+#access{color:var(--dim);font-size:14px;padding:0}
+#verdict .link{min-height:42px}
+#level{color:var(--gold)}
+.alert #level{color:var(--red)}
+.box{background:#22201e;margin-block:8px;overflow-wrap:anywhere}
+.grid .box{margin:0}
+.box summary{font-size:15px;color:var(--gold);border:none;padding-bottom:4px}
+.block>summary{justify-content:flex-start}
+#reads .line{flex-wrap:wrap}
+#rest{margin-top:5px}
+@media(min-width:761px){.measure{padding:0}#number{font-size:72px}}
+#reload{border:1px solid #62543d;border-radius:6px;min-height:44px;padding:0 12px;color:var(--gold);font-size:14px}
+a.link{display:inline-flex;align-items:center}
+}
 </style>
 <body>
 <aside><div class="brand">Se7en AI</div><h2>Index</h2><nav></nav></aside>
@@ -322,7 +371,7 @@ h3{font-size:17px;margin:14px 0 6px}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.3.0</p>
+<p class="note version">v2-1.4.0</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -332,6 +381,7 @@ h3{font-size:17px;margin:14px 0 6px}
 <nav id="dock" aria-label="Accès rapide"></nav>
 <dialog aria-label="Tous les écrans"><div class="row"><h2>Tous les écrans</h2><button id="close">Fermer</button></div><nav></nav></dialog>
 <dialog id="confirm" aria-labelledby="question"><h2 id="question"></h2><p></p><div class="row"><button id="cancel">Annuler</button><button id="send">Confirmer</button></div></dialog>
+<main id="suivi" hidden></main>
 <main id="dk" hidden></main>
 <template id="dkTemplate">
 <header class="row"><div><h1>DictoKey Android</h1><small id="date"></small></div><button id="dkRefresh">Actualiser</button></header>
@@ -362,11 +412,14 @@ const screens = {
   factory:'Factory', studio:'Studio'
 }
 
+const titresSuivi={dkpc:'DictoKey PC',swp:screens.swp,acq:screens.acq}
+const moderne=id=>['st','dk',...Object.keys(titresSuivi)].includes(id)
 const menu = Object.entries(screens).map(([id,name],i) =>
   (id==='factory'?'<h2>Archives</h2>':'')+'<a class="entry" href="#'+id+'"><i>'+
-  String(i+1).padStart(2,'0')+'</i>'+name+(i&&id!=='st'&&id!=='dk'?'<small>ancien écran</small>':'')+'</a>'
+  String(i+1).padStart(2,'0')+'</i>'+name+(i&&!moderne(id)?'<small>ancien écran</small>':'')+'</a>'
 ).join('')+'<a class="entry" href="monitoring-v2.html#st"><i>11</i>coûts (ancien écran)</a>'+
-  '<a class="entry" href="monitoring-v2.html#dk"><i>12</i>DictoKey (ancien écran)</a>'
+  '<a class="entry" href="monitoring-v2.html#dk"><i>12</i>DictoKey (ancien écran)</a>'+
+  Object.entries(titresSuivi).map(([id,name],i)=>`<a class="entry" href="monitoring-v2.html#${id}"><i>${13+i}</i>${name} (ancien écran)</a>`).join('')
 $('aside nav').innerHTML = $('dialog nav').innerHTML = menu
 $('#dock').innerHTML = '<a href="#home">'+icon('M3 10 12 3l9 7v11h-7v-7h-4v7H3z')+'Accueil</a>'+
   '<a href="#dk">'+icon('M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1m-7 8v4')+'DictoKey</a>'+
@@ -376,7 +429,7 @@ document.querySelectorAll('.card .row').forEach(el=>el.innerHTML+=arrow)
 $('#all').onclick=()=>$('dialog').showModal()
 $('#close').onclick=()=>$('dialog').close()
 
-const legacy = id => ['st','dk'].includes(id)?'#'+id:'monitoring-v2.html#'+id
+const legacy = id => moderne(id)?'#'+id:'monitoring-v2.html#'+id
 document.querySelectorAll('a').forEach(link=>{
   if(link.getAttribute('href').startsWith('#')&&!['#home','#st','#dk'].includes(link.hash)) link.href=legacy(link.hash.slice(1))
   link.addEventListener('click',()=>$('dialog').close())
@@ -507,10 +560,11 @@ function resultat(spec,attendue,status,data,at){
     donnees:ok?data:null}
 }
 async function lire(spec,token){
-  const headers=token?{Authorization:'Bearer '+token}:{}
+  const headers=token?{Authorization:'Bearer '+token}:spec.headers||{}
   try{
     const r=await fetch(spec.url,{headers,cache:'no-store',signal:AbortSignal.timeout(90000)})
     spec.status?.(r.status)
+    if(spec.incomplet?.(r))return resultat(spec,true,206,null,Date.now())
     return resultat(spec,true,r.status,r.status===200?await r.json():null,Date.now())
   }catch{
     return resultat(spec,true,0,null,Date.now())
@@ -647,7 +701,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.3.0'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.4.0'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1167,7 +1221,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.3.0'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.4.0'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1211,9 +1265,21 @@ function valide(d){
         objet(w.refus_internes) && (!e || typeof e.cause==='string' && Number.isFinite(Date.parse(e.at)))
     }))
 }
+// Une promesse par moteur et accès, y compris pendant une navigation.
+const partages=new Map()
+function moteur(app,force=false){
+  const token=jeton(app), precedent=partages.get(app)
+  if(!token){partages.delete(app);return Promise.resolve(null)}
+  if(precedent?.token===token&&(!force||precedent.enCours))return precedent.lecture
+  const entree={token,enCours:true}
+  entree.lecture=lire({...specs.find(s=>s.app===app),valide},token)
+    .finally(()=>entree.enCours=false)
+  partages.set(app,entree)
+  return entree.lecture
+}
 async function charger(i,lot){
   const spec=specs[i], token=jeton(spec.app)
-  const row=token?await lire({...spec,valide},token):null
+  const row=['dkpc','swp'].includes(spec.app)?await moteur(spec.app,true):token?await lire({...spec,valide},token):null
   if(lot!==generation)return
   lectures[i]=row?.donnees?{data:row.donnees,lu:new Date(row.date).toISOString()}:
     {erreur:token?'injoignable ou réponse invalide':'accès indisponible',tentative:row?.tentative??Date.now(),lu:lectures[i].lu}
@@ -1283,7 +1349,7 @@ view.onclick=e=>{
   $('#cancel').focus()
 }
 return {
-  panne,recentes,dernier,
+  panne,recentes,dernier,moteur,verdict,
   ouvrir(){relire();timer=setInterval(render,60000)},
   fermer(){clearInterval(timer);generation++;modal.close();action=false;infra={};confirmation=null;couts=[];lectures=[];view.replaceChildren();$('#send').onclick=null}
 }
@@ -1499,7 +1565,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.3.0'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.4.0'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -1982,12 +2048,289 @@ return {ouvrir,fermer,go,showDevice,turn,clearSearch,retry,relire}
 })()
 
 
+// Suivi lot 1. Les fiches sont locales à la réponse en cours.
+const suivi=(()=>{
+const root=$('#suivi')
+const link=(text,action)=>`<button class="link" onclick="suivi.${action}">${text} ↗</button>`
+const fold=(title,body,id='',cls='')=>`<details ${id?'id="'+id+'"':''} class="${cls}"><summary>${title}</summary>${body}</details>`
+const line=(name,v)=>`<div class="line"><span>${name}</span><span>${v??'Indisponible'}</span></div>`
+const box=(title,body)=>`<section class="box"><h3>${title}</h3>${body}</section>`
+const grid=(...items)=>'<div class="grid">'+items.join('')+'</div>'
+const sum=a=>a.reduce((s,n)=>s+n,0)
+const pct=(n,d)=>!Number.isFinite(n)||!d?'indisponible':(100*n/d).toLocaleString('fr-FR',{maximumFractionDigits:2})+' %'
+const ratio=(n,d)=>n==null||d==null?'Indisponible':n+' / '+d+(d?' · '+pct(n,d):' · base nulle')
+const off='Indisponible'
+const jump=(label,id)=>link(label,`go('${id}')`)
+const block=(id,title,content,hint='')=>fold(title+(hint?`<small>${hint}</small>`:''),content,id,'block')
+
+const dest=(label,target='#st')=>`<a class="link" href="${target}">${label} ↗</a>`
+const esc=safeText
+const contact=o=>fold('Contact privé','<p>'+o.contact+'</p>')
+const date=(v,short=false)=>v!=null&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleDateString('fr-FR',
+  {timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',year:short?'2-digit':'numeric'}):off
+const stamp=v=>date(v,true)===off?off:date(v,true)+' '+heure(v)
+const isoFr=s=>dateFr(s)+'/'+s.slice(0,4)
+const states=['Aucun incident','Surveiller','Données insuffisantes','Intervenir']
+let id,rows,revision=0,timer,choix,page
+const state=k=>rows.get(k)
+const data=k=>state(k)?.donnees
+const missing=k=>state(k)?.etat==='attente'?'En attente':off
+const time=k=>state(k)?.date?heure(state(k).date):missing(k)
+const empty=(title,k)=>box(title+' · '+missing(k),missing(k)===off?link('Relire les sources','refresh()'):'')
+function go(key){
+  const el=root.querySelector('#'+key)
+  if(!el)return
+  for(let n=el;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true
+  el.scrollIntoView()
+}
+function specs(){
+  const all=sources(Date.now())
+  const get=(key,nom,valide)=>({...all.find(s=>s.key===key),nom,...(valide?{valide}:{})})
+  const engine=get('engine-'+id,'Transcription et garde')
+  if(id==='dkpc')return [
+    get('licences','Licences',v=>contrats.licences(v)&&v.licences.every(l=>typeof l.actif==='boolean')),
+    get('usage','Usage',v=>v.jours===30&&liste(v.serie)&&v.serie.length&&v.serie.every(x=>dateJour(x.jour))),engine]
+  if(id==='swp')return [get('swp','Clés',v=>liste(v.customers_list)&&v.customers_list.every(c=>
+    typeof c.revoked==='boolean'&&typeof c.plan==='string'&&typeof c.email==='string'&&!!c.email)),engine]
+  const counters=all.filter(s=>/^(visit|click)/.test(s.key)).map(s=>{
+    const slug=s.key.slice(5)
+    return {...s,nom:'Compteur de '+(s.key.startsWith('click')?'clics':'visites')+' · page '+slug,
+      valide:v=>s.valide(v)&&v.page===slug&&entier(v.total)&&entier(v.today)}
+  })
+  return [...counters,get('leads','Demandes',v=>v.ok===true&&entier(v.total)),
+    {...get('dl','GitHub',v=>versions(v)!==null),headers:{Accept:'application/vnd.github+json'},
+      incomplet:r=>/rel="next"/.test(r.headers.get('Link')||'')},
+    {key:'past',nom:'Historique Ondine',url:'data/ondine-downloads.json?t='+Date.now(),valide:v=>!!previous(v)}]
+}
+function refresh(force=true){
+  const lot=++revision
+  choix=null
+  page=0
+  const list=specs()
+  rows=new Map(list.map(s=>[s.key,{nom:s.nom,attendue:!s.app||!!jeton(s.app),etat:'attente'}]))
+  list.forEach(async s=>{
+    const token=s.app&&jeton(s.app)
+    const result=s.key.startsWith('engine-')?await sante.moteur(s.app,force):
+      await (s.app&&!token?null:lire(s,token))
+    if(lot!==revision)return
+    rows.set(s.key,result?{...result,nom:s.nom}:resultat(s,false))
+    render()
+  })
+  render()
+}
+function ouvrir(key){
+  id=key
+  root.hidden=false
+  root.innerHTML=`<header class="row"><div><h1>${titresSuivi[id]}</h1><small id="date"></small></div>
+    <button id="reload">Actualiser</button></header><div id="hero"></div>
+    <div class="row"><button id="access" onclick="suivi.go('sources')"></button><span id="health"></span></div>
+    <div id="rest"></div><details id="sources"><summary>Lectures par source</summary><div id="reads"></div></details>
+    <footer><button onclick="scrollTo(0,0)">↑ Haut de page</button><a href="monitoring-v2.html#${id}">Ancien écran ↗</a></footer>`
+  $('#reload').onclick=()=>refresh()
+  refresh(false)
+  timer=setInterval(render,60000)
+}
+function fermer(){
+  revision++
+  clearInterval(timer)
+  rows=null
+  root.replaceChildren()
+  root.hidden=true
+}
+function render(){
+  const all=[...rows.values()],n=all.filter(r=>r.donnees).length
+  const launched=all.filter(r=>r.attendue).length
+  const count=launched?n+' / '+launched:off
+  const issues=[]
+  const b=state('engine-'+id)
+  let note=''
+  if(b?.donnees){
+    const status=sante.verdict({data:b.donnees,lu:new Date(b.date).toISOString()})
+    const level={'cassé':3,'coupé':3,'à surveiller':1,'inconnu':2}[status]
+    if(level)issues.push([level,status==='coupé'?'Transcription coupée':level===3?'Panne de transcription':level===1?'Alerte de transcription':'Transcription non vérifiable',dest('Santé · diagnostic moteur'),'Transcription'])
+    else note='<small>Transcription '+(id==='swp'?'MAI et Groq ':'')+'opérationnelle · jour de Paris'+
+      (b.donnees.garde?.prise_en_charge&&b.donnees.garde.seuil_s>0?'<br>Garde sans coupure · jour UTC':'')+'</small>'
+  }
+  for(const r of all)if(!r.donnees){
+    const cause=r.nom
+    issues.push([2,cause+(r.etat==='attente'?' · en attente':!r.attendue?' · accès indisponible':' indisponible'),jump('Contrôler la lecture','sources'),cause])
+  }
+  const screen=id==='dkpc'?pc(count,issues.length?'':note):id==='swp'?pro(issues,note):acquisition(issues)
+  issues.sort((a,b)=>b[0]-a[0])
+  const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
+  const {heading,value,caption,extra,blocks,open}=screen
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.4.0'
+  $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
+    <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
+    <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
+    <strong id="level"><i class="dot ${level===3?'bad':level===2?'off':''}"></i> ${states[level]}</strong>
+    <p id="reason">${title}</p><div id="action">${next}</div>
+    ${issues.length>1?jump('Autres alertes · '+(issues.length-1),'sources'):''}${screen.note||''}</div>`
+  $('#access').textContent=(id==='dkpc'?'Fraîcheur des sources':launched?count+' sources lues · détail':'Accès indisponible')+' ↗'
+  $('#health').innerHTML=dest(extra)
+  $('#reads').innerHTML='<small>Réceptions · Paris</small>'+issues.slice(1).map(([,t,a])=>'<p>'+t+'</p>'+a).join('')+
+    all.map(r=>line(r.nom,r.date?'Lue le '+stamp(r.date):r.etat==='attente'?'En attente':!r.attendue?'Accès indisponible':off+' · '+stamp(r.tentative))).join('')+
+    (n<all.length?link('Relire les sources','refresh()'):'')
+  const rest=$('#rest')
+  const signature=all.map(r=>r.etat).join()
+  if(choix!==open||rest.dataset.version!==signature){
+    // Une lecture secondaire terminée ne doit pas refermer une fiche consultée.
+    const ouverts=choix===open?[...rest.querySelectorAll('details')].filter(el=>el.open):null
+    const identite=el=>el.id||el.closest('.block').id+'-'+[...el.closest('.block').querySelectorAll('details')].indexOf(el)
+    const ids=ouverts&&new Set(ouverts.map(identite))
+    rest.innerHTML=blocks
+    rest.dataset.version=n
+    if(ids){
+      for(const el of rest.querySelectorAll('details'))el.open=ids.has(identite(el))
+    }else $('#'+open).open=true
+    choix=open
+  }
+}
+
+function pc(count,note){
+  const L=data('licences'),U=data('usage')
+  const cards=active=>L.licences.filter(o=>o.actif===active).map(o=>box('Licence du '+date(o.creeLe),
+    (active?line('Plafond de liaison','20 appareils'):line('Motif',esc(o.raison||off))+line('Terminée le',date(o.jusquA)))+
+    contact({contact:esc(o.email||off)})))
+  function licences(){
+    const current=cards(true),archives=cards(false)
+    return '<p class="note">Fiches reçues · couverture partielle du parc</p>'+
+      (current.length?grid(...current):'<p>Aucune licence en cours reçue.</p>')+
+      fold('Licences terminées',archives.length?grid(...archives):'<p>Aucune fin déclarée.</p>')
+  }
+  const days=U?.serie.map(x=>x.jour).sort()
+  const usage=U?box('Fenêtre demandée · '+U.jours+' jours',
+    line('Série reçue · UTC',isoFr(days[0])+' – '+isoFr(days.at(-1)))+'<small>Bornes des dates reçues. Volume non validé.</small>'):empty('Usage','usage')
+  return {heading:'Sources lues à '+heure(Date.now())+' · Paris',value:count,
+    caption:'Licences, usage et transcription',normal:'La transcription PC fonctionne.',cause:'Transcription',
+    action:jump('Consulter les licences','licenses'),note,extra:'Santé · coûts PC',open:L?'licenses':'usage',
+    blocks:block('licenses','Licences',L?licences():empty('Licences','licences'),L?'':missing('licences'))+
+      block('usage','Usage et support',grid(usage,box('Aide et diagnostic',
+        line('Gratuit · par bénéficiaire','2 000 mots par semaine')+line('Passerelle · version',esc(L?.version||missing('licences')))+dest('Santé · moteur PC'))),U?'':missing('usage'))}
+}
+function pro(issues,note){
+  const S=data('swp')
+  const keys=S?.customers_list.map(c=>({
+    contact:esc(c.email),test:swpIsTest(c.email),revoked:c.revoked,
+    created:date(c.created,true),last:stamp(c.lastUsed),
+    checked:c.lsStatusCheckedAt===null?'Jamais':stamp(c.lsStatusCheckedAt),
+    pending:!Number.isFinite(Date.parse(c.lsStatusCheckedAt))||
+      (c.plan==='pro'&&(!c.lsStatus||c.lsStatus==='active'&&c.lsStatusAssumed!==false)),
+    paid:c.plan==='pro'&&c.lsStatus==='active'&&c.lsStatusAssumed===false,
+    end:c.endsAt?'Fin déclarée le '+date(c.endsAt,true):'Expiration · '+date(c.expiresAt,true)
+  }))
+  const active=keys?.filter(o=>!o.revoked&&!o.test)
+  const pending=active?.filter(o=>o.pending)
+  const confirmed=active?.filter(o=>o.paid&&!o.pending).length
+  const share=!S?missing('swp'):pending.length?confirmed+' / '+active.length+' · à confirmer':ratio(confirmed,active.length)
+  if(pending?.length)issues.push([1,'Vérification Polar manquante',jump('Suivre la procédure manuelle','manual'),'Polar'])
+  const generated=!Number.isFinite(Date.parse(S?.generatedAt))?off:
+    paris(S.generatedAt)===paris(Date.now())?heure(S.generatedAt):stamp(S.generatedAt)
+  const fiche=o=>box('Clé créée le '+o.created,line('Dernier usage · Paris',o.last)+
+    line('Vérification Polar · Paris',o.checked)+contact(o))
+  const manual=fold('Procédure manuelle Polar','<p>Faire vérifier les statuts par un administrateur avec la commande suivante.</p><code>POST /admin/swp/sync-polar-status</code><p>Relire les clés après synchronisation.</p>','manual')
+  const todo=!S?empty('Clés','swp'):pending.length?
+    grid(...pending.map(fiche))+manual+fold('Contacts concernés · extrait privé',pending.slice(0,3).map(o=>'<p>'+o.contact+'</p>').join('')):
+    box('Aucune vérification en attente','<p>Toutes les clés du parc ont une date de vérification Polar.</p>')+manual
+  const sales=!S?empty('Parc','swp'):box(share,'<p>part payante du parc actuel, pas un taux de conversion</p><small>Payantes vérifiées / clés actives · hors tests et révocations · '+generated+' Paris</small>'+(pending.length?'<p>Vérification incomplète. La part définitive reste inconnue.</p>':''))+
+    (active.length?fold('Fiches privées',grid(...active.map(fiche))):'')
+  const limits=(label,v)=>box(label+' · par mois UTC',line('Transcriptions',entier(v?.transcriptions)?v.transcriptions:off)+line('Traductions',entier(v?.translations)?v.translations:off))
+  const archives=keys?.filter(o=>o.revoked||o.test)
+  const usage=!S?empty('Limites et archives','swp'):grid(limits('Essai',S.limits_per_plan?.trial),limits('Pro',S.limits_per_plan?.pro))+
+    (archives.length?fold('Archives privées',grid(...archives.map(o=>box(o.test?'Test':'Révoquée',line('Clé créée le',o.created)+'<p>'+o.end+'</p>'+contact(o))))):'')
+  return {heading:'Clés à vérifier · Polar',value:pending?.length??missing('swp'),caption:S?'Généré à '+generated+' · lu à '+time('swp')+' Paris':missing('swp'),
+    normal:'La transcription Pro fonctionne.',cause:'Transcription',action:jump('Consulter les droits','sales'),
+    note,open:'tasks',extra:'Santé · coûts Pro',
+    blocks:block('tasks','À traiter',todo)+block('sales','Ventes et droits',sales,share)+
+      block('usage','Usage et archives',usage)+dest('Acquisition · vitrine Pro','#acq')}
+}
+function previous(v){
+  if(!liste(v.snapshots)||!v.snapshots.every(s=>dateJour(s.date)&&entier(s.public_total)))return
+  const list=v.snapshots.filter(s=>s.date<utc(Date.now())).sort((a,b)=>b.date.localeCompare(a.date))
+  if(list.length&&list[0].date!==list[1]?.date)return list[0]
+}
+function versions(releases){
+  if(!liste(releases))return null
+  const seen=new Set(),list=[]
+  for(const r of releases){
+    if(r.draft||r.prerelease)continue
+    if(!Number.isFinite(Date.parse(r.published_at))||!liste(r.assets)||typeof r.tag_name!=='string')return null
+    const day=utc(r.published_at)
+    if(day<'2026-08-02')continue
+    let n=0,files=0
+    for(const a of r.assets){
+      if(typeof a.name!=='string')return null
+      if(!/\.(exe|zip)$/i.test(a.name)||seen.has(a.id))continue
+      if(!entier(a.id)||!entier(a.download_count))return null
+      seen.add(a.id)
+      n+=a.download_count
+      files++
+    }
+    list.push({tag:esc(r.tag_name),day,n,files})
+  }
+  return list.sort((a,b)=>b.day.localeCompare(a.day))
+}
+function pagination(list){
+  return list.slice(page,page+2).map(o=>line(o.tag+' · publique · '+o.day,o.n)).join('')+
+    `<div class="row"><button class="btn" ${page?'':'disabled'} onclick="suivi.turn(-2)">Précédent</button>
+    <small>${1+page/2} / ${Math.ceil(list.length/2)}</small><button class="btn" ${page+2>=list.length?'disabled':''} onclick="suivi.turn(2)">Suivant</button></div>`
+}
+function turn(delta){
+  page+=delta
+  $('#versions').innerHTML=pagination(versions(data('dl')))
+}
+const sites=[
+  ['se7','Hub Se7en AI','se7enai.com','Sortie du hub'],
+  ['lnk','Bio TikTok','se7enai.com/liens','Clic vers une application'],
+  ['dk','DictoKey','dictokey.com','Clic vers Play'],
+  ['swp','SubWhisper Pro','sub-whisper.com/landing.html','Clic vers la page de paiement']
+]
+function acquisition(issues){
+  const W=data('leads'),history=data('past')&&previous(data('past'))
+  const list=data('dl')&&versions(data('dl'))
+  const total=list?sum(list.map(o=>o.n)):null
+  const taken=history?.taken_at
+  const snapshot=history&&isoFr(history.date)+(Number.isFinite(Date.parse(taken))&&utc(taken)===history.date?
+    ' à '+new Date(taken).toISOString().slice(11,16):'')
+  const delta=history&&total!=null?total-history.public_total:null
+  const valid=n=>W&&entier(n)&&n<=W.total
+  const waiting=valid(W?.awaiting)?W.awaiting:null
+  const types=objet(W?.by_type)&&Object.values(W.by_type).every(entier)?Object.entries(W.by_type):null
+  const conflict=types&&sum(Object.values(W.by_type))>W.total
+  if(waiting)issues.push([3,waiting+' demande'+(waiting>1?'s':'')+' sans réponse',jump('Répondre','queue'),'Demandes'])
+  if(W&&(!types||!valid(W.acks_sent)))issues.push([2,'Dossiers incomplets',jump('Contrôler les dossiers','ondine'),'Demandes'])
+  if(W&&waiting===null)issues.push([2,'Attente inconnue',jump('Contrôler les dossiers','ondine'),'Demandes'])
+  if(conflict||delta<0)issues.push([1,conflict?'Ventilation incohérente':'Recul des récupérations',jump('Examiner le détail','ondine'),conflict?'Demandes':'GitHub'])
+  if(W?.total===0&&delta===0)issues.push([2,'Aucun dossier ni nouvelle récupération nette',jump('Examiner le relevé Ondine','ondine'),'Demandes et GitHub'])
+  const queue=waiting===null?empty('Demandes','leads'):box(waiting?'Réponse attendue':'Aucune réponse en attente',
+    line('Dossiers sans réponse · à '+time('leads'),waiting)+(waiting?'<p>Répondre au dossier même si un accusé a été envoyé.</p>':''))
+  const counter=k=>data(k)?.total??missing(k)
+  const pages=grid(...sites.map(([slug,name,url,unit])=>box(name,'<p>'+unit+' · intention</p>'+dest(url,'https://'+url)+
+    (slug==='dk'?dest('Canaux Android','#dk'):'')+
+    fold('Compteurs · cumul',line('Visites',counter('visit'+slug))+line('Clics · tous boutons',counter('click'+slug))))))
+  const labels=new Map(Object.entries({early:'Accès',custom:'Sur mesure',support:'Soutien',formation:'Formation',other:'Autre'}))
+  const dossiers=!W?empty('Dossiers','leads'):box('Dossiers valides · cumul à '+time('leads'),line('Total',W.total)+line('Accusés automatiques',valid(W.acks_sent)?W.acks_sent:null)+
+    (types?types.map(([k,n])=>line(labels.get(k)||'Autre · '+esc(k),n)).join(''):'<p>Ventilation inconnue</p>')+(conflict?'<p>Conflit de ventilation</p>':''))
+  const downloads=!list?empty('GitHub','dl'):box('Récupérations publiques · '+total,
+    `<p>${list.length} versions · ${sum(list.map(o=>o.files))} fichiers EXE et ZIP depuis le 02/08/2026 UTC inclus</p>`+
+    (history?line('Depuis le '+snapshot+' UTC',(delta>0?'+':'')+delta):line('Variation · historique',missing('past')))+
+    (list.length?fold('Versions publiques','<div id="versions">'+pagination(list)+'</div>'):''))
+  return {heading:'Demandes sans réponse',value:waiting??missing('leads'),caption:'File Ondine · '+time('leads')+' Paris',
+    normal:'Compteurs lus et file vide.',cause:'Demandes et compteurs',action:jump('Vérifier les destinations','pages'),
+    note:'<small>Par page, un clic indique une intention. Aucune installation mesurée par ces sources.</small>',
+    extra:'Santé · PC et Pro',open:waiting?'queue':'pages',
+    blocks:block('queue','File demandes et incidents',queue)+block('pages','Pages et canaux',pages)+block('ondine','Ondine',grid(downloads,dossiers))}
+}
+return {ouvrir,fermer,go,refresh,turn}
+})()
+
 let courante
 function naviguer(){
-  const id=['#st','#dk'].includes(location.hash)?location.hash.slice(1):'home'
+  const id=moderne(location.hash.slice(1))?location.hash.slice(1):'home'
   if(courante===id)return
   if(courante==='st')sante.fermer()
   if(courante==='dk')dicto.fermer()
+  if(Object.hasOwn(titresSuivi,courante))suivi.fermer()
   courante=id
   $('#home').hidden=id!=='home'
   $('#st').hidden=id!=='st'
@@ -1999,6 +2342,7 @@ function naviguer(){
   scrollTo(0,0)
   if(id==='st')sante.ouvrir()
   else if(id==='dk')dicto.ouvrir()
+  else if(moderne(id))suivi.ouvrir(id)
   else if(!$('#stamp').textContent)actualiser()
 }
 addEventListener('hashchange',naviguer)
