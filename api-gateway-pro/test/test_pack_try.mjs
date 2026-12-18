@@ -357,11 +357,11 @@ async function batterie(worker) {
     return { ok: g.status === 200 && appels.groq === 1 && c.json?.hours === null && g2.status === 402
       && g2.json?.error?.code === 'trial_hours_reached' && g2.json?.limit_seconds === 600 && !('limit_hours' in g2.json), info: `${g.status} hours=${JSON.stringify(c.json?.hours)} puis ${g2.status} ${g2.texte.slice(0, 80)}` };
   });
-  await cas('quota mensuel try : 2 transcriptions → 429 « Monthly transcription limit reached (2) » sans appel fournisseur', async () => {
+  await cas('quota essai try : 2 transcriptions → 429 « Free trial limit reached (2 transcriptions) » sans appel fournisseur', async () => {
     const env = makeEnv();
     const key = await cleTry(env, { monthlyUsage: { [moisCourant()]: { transcriptions: 2, translations: 0 } } });
     const g = await appeler(worker, env, '/api/groq', { cle: key });
-    return { ok: g.status === 429 && /reached \(2\)/.test(g.json?.error || '') && appels.groq === 0, info: `${g.status} ${g.texte.slice(0, 100)}` };
+    return { ok: g.status === 429 && /Free trial limit reached \(2 transcriptions\)/.test(g.json?.error || '') && !/Monthly/.test(g.json?.error || '') && appels.groq === 0, info: `${g.status} ${g.texte.slice(0, 100)}` };
   });
 
   // ══ D. Messages d'expiration ══════════════════════════════════════════════
@@ -457,6 +457,23 @@ async function batterie(worker) {
     return { ok: d?.plan === 'pro' && d.lsStatus === 'pack' && !('endsAt' in d) && !('renewsAt' in d) && !('cancelAtPeriodEnd' in d)
       && !('lsStatusAssumed' in d) && d.subscriptionId === '' && proche(d.expiresAt, 30 * JOUR)
       && !!(await env.PRO_KV.get('pendingsub:swp:converti@example.com')), info: JSON.stringify(d).slice(0, 200) };
+  });
+  await cas('pack : achat par un ABONNÉ actif → ignoré, abonnement intact, aucune clé créée', async () => {
+    const env = makeEnv();
+    const key = await semerCle(env, { plan: 'pro', email: 'abonne@example.com', extra: { source: 'polar', subscriptionId: 'sub-vivant', lsStatus: 'active' } });
+    const w = await webhook(worker, env, grant(BENEFIT_PACK, 'abonne@example.com', 'pk-9'));
+    const d = await env.PRO_KV.get(`pro:${key}`, 'json');
+    return { ok: w.status === 200 && w.json?.action === 'ignored' && w.json?.reason === 'pack on an active subscriber'
+      && d?.lsStatus === 'active' && d?.subscriptionId === 'sub-vivant' && !('expiresAt' in d)
+      && (await env.PRO_KV.get(`email:swp:abonne@example.com`)) === key && !(await env.PRO_KV.get('pro:SWP-PK-9')),
+      info: `${w.status} ${JSON.stringify(w.json)} lsStatus=${d?.lsStatus} sub=${d?.subscriptionId}` };
+  });
+  await cas('essai gratuit : /api/assemblyai refusé (402), aucun appel fournisseur', async () => {
+    const env = makeEnv();
+    const key = await cleTry(env);
+    const r = await appeler(worker, env, '/api/assemblyai', { cle: key });
+    return { ok: r.status === 402 && r.json?.error?.code === 'trial_hours_reached' && appels.autre === 0 && appels.groq === 0 && appels.mai === 0,
+      info: `${r.status} ${r.texte.slice(0, 100)}` };
   });
   await cas('pack : bénéfice inconnu ignoré (aucune clé, aucun appel Polar)', async () => {
     const env = makeEnv();
@@ -685,7 +702,7 @@ const DOIT_ROUGIR = [
   'essai : try_already_used par la marque normalisée', 'essai : too_many_trials (429)', 'essai : les clés PRO sous la même empreinte',
   'essai : robot (User-Agent) refusé', 'essai : e-mail invalide → 400', 'essai : 5 demandes/heure par e-mail', 'essai : 10 demandes/heure par empreinte',
   'plafond essai : 600 s atteintes → 402', 'plafond essai : compteur augmenté sur SUCCÈS', 'plafond essai : interrupteur mensuel allumé',
-  'quota mensuel try :',
+  'quota essai try :', 'pack : achat par un ABONNÉ actif', 'essai gratuit : /api/assemblyai refusé',
   '/config : clé expirée → 403 code expired', '/config : clé révoquée → 403 code revoked', '/config : abonnement terminé (endsAt passé)',
   '/api/activate : essai gratuit expiré', '/api/activate : pack expiré',
   'pack : benefit_grant.created du bon bénéfice', 'pack : e-mail « 30-day pack', 'pack : un 2e achat prolonge', 'pack : achat sur un pack EXPIRÉ',

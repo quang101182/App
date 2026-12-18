@@ -285,6 +285,16 @@ function checkUsageLimit(data, type) {
   const limits = PLAN_LIMITS[plan] || PLAN_LIMITS.pro;
   const mk = monthKey();
   const monthly = (data.monthlyUsage && data.monthlyUsage[mk]) || { transcriptions: 0, translations: 0 };
+  // v1.33.0 - le quota d'un essai gratuit est un total, pas un quota mensuel : le message le dit.
+  if (plan === 'try') {
+    if (type === 'transcription' && monthly.transcriptions >= limits.transcriptions) {
+      return { blocked: true, reason: `Free trial limit reached (${limits.transcriptions} transcriptions). Buy a 30-day pack to continue.`, usage: monthly, limits };
+    }
+    if (type === 'translation' && monthly.translations >= limits.transcriptions) {
+      return { blocked: true, reason: `Free trial limit reached (${limits.translations} translations). Buy a 30-day pack to continue.`, usage: monthly, limits };
+    }
+    return { blocked: false, usage: monthly, limits };
+  }
   if (type === 'transcription' && monthly.transcriptions >= limits.transcriptions) {
     return { blocked: true, reason: `Monthly transcription limit reached (${limits.transcriptions})`, usage: monthly, limits };
   }
@@ -1156,6 +1166,13 @@ async function processPolarEvent(rawBody, env, ctx) {
     // (essai terminé, résiliation…) sont retirées : le dashboard ne doit le compter ni « en résiliation » ni comme
     // payant d'abonnement (`payers_confirmed` filtre `lsStatus === 'active'`).
     if (estPack) {
+      // v1.33.0 - un ABONNE (ou un essai ancien) qui achète un pack : sa clé porte un abonnement Polar vivant. La
+      // transformer en pack de 30 j couperait un client toujours prélevé. On ne touche à rien et Quang est prévenu
+      // (remboursement ou crédit à la main). Aucun abonné actif aujourd'hui : cas rare, jamais silencieux.
+      if (d.source === 'polar' && d.subscriptionId && (d.lsStatus === 'active' || d.lsStatus === 'on_trial')) {
+        if (ctx?.waitUntil) ctx.waitUntil(telegramPanne(env, `⚠️ SubWhisper Pro : un client ayant un abonnement en cours a acheté un pack 30 jours. À traiter à la main (remboursement ou crédit) : ${email}`).catch(() => {}));
+        return json({ ok: true, action: 'ignored', reason: 'pack on an active subscriber', pack: true });
+      }
       const finEnCours = d.lsStatus === 'pack' && d.expiresAt ? new Date(d.expiresAt).getTime() : 0;
       const base = Math.max(Date.now(), Number.isFinite(finEnCours) ? finEnCours : 0);
       d.plan = 'pro';
@@ -2190,6 +2207,8 @@ export default {
       // ⚠️ Critere NEGATIF (tout POST sauf /v2/upload), jamais une egalite stricte sur
       // '/v2/transcript' : `/v2/transcript?x` cree une transcription et echapperait au decompte.
       if (path === '/api/assemblyai' || path.startsWith('/api/assemblyai/')) {
+        // v1.33.0 - l'essai gratuit ne passe jamais par AssemblyAI : sa durée n'alimente pas le plafond de 600 s.
+        if (proData.plan === 'try') return json(refusEssai(LIMITE_ESSAI_SEC), 402);
         const cheminAAI = safeApiPath(request.headers.get('X-Api-Path'), '/v2/transcript');
         const creation = method === 'POST' && !cheminAAI.startsWith('/v2/upload');
         const repAAI = proxyAssemblyAI(request, env);
