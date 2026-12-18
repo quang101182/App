@@ -97,6 +97,9 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
         await ctx.route("**/*", route)
         await page.goto(URL)
         await page.wait_for_function("!document.querySelector('#refresh').disabled")
+        visites = await page.locator("#visites a").evaluate_all("aa=>aa.map(a=>a.querySelector('b').textContent)")
+        attendu = str(data["visit"]["today"]) if "visit" in data else "indisponible"
+        assert visites == [attendu]*4, visites   # v2-1.8.3 : visites du jour lues dans les compteurs, jamais un 0 inventé
         ms = await page.evaluate("""async()=>{await document.fonts.ready
           await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
           return Math.ceil(performance.now())}""")

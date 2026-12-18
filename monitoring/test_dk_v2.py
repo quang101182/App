@@ -228,7 +228,7 @@ def run(browser, w, h, k, shots):
     for s in (*expected.get(k,('Transcription opérationnelle','Surveiller · parcours d’activation','1 échec')),
               'au total · bulle · 30 j UTC','indisponible · 28 j clos' if k=='c' else '54 / 122 · 44,26 % · 28 j clos'):
         assert s in loc('#verdict').inner_text(),loc('#verdict').inner_text()
-    assert 'v2-1.8.2' in loc('#date').inner_text()
+    assert 'v2-1.8.3' in loc('#date').inner_text()
     assert 'accès privé' in loc('#reads').text_content()
     assert not loc('dialog a[href="monitoring-v2.html#dk"]').count()   # v2-1.7.2 : bascule, plus d'accès à l'ancien écran
     assert not loc('#scenario').count()
@@ -264,7 +264,7 @@ def run(browser, w, h, k, shots):
         refresh()
         assert 'Transcription opérationnelle' in loc('#verdict').inner_text(),loc('#verdict').inner_text()
         ecarts=p.evaluate("[...document.querySelectorAll('.device')].filter(d=>d.offsetParent).map(d=>{const c=d.getBoundingClientRect(),b=d.querySelector('.pill').getBoundingClientRect(),t=d.querySelector('summary small').getBoundingClientRect();return [Math.round(c.right-b.right),Math.round(c.right-t.right),Math.round(b.width)]})")
-        assert ecarts and all(abs(e[0]-ecarts[0][0])<=1 and abs(e[1]-ecarts[0][1])<=1 and abs(e[2]-ecarts[0][2])<=1 for e in ecarts),ecarts   # v2-1.8.2 : offre et durée en colonnes
+        assert ecarts and all(abs(e[0]-ecarts[0][0])<=1 and abs(e[1]-ecarts[0][1])<=1 and abs(e[2]-ecarts[0][2])<=1 for e in ecarts),ecarts   # v2-1.8.3 : offre et durée en colonnes
         assert 'Réécriture76' in loc('#usage').text_content()
         count=sum(d['createdAt'][:7]==jour(0)[:7] and d['createdAt'][:10]<=jour(1)
                   for d in data['devices']['devices'][:36])
