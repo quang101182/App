@@ -352,6 +352,17 @@ a.link{display:inline-flex;align-items:center}
 .serie circle{fill:currentColor;stroke:none}
 .serie .mesure{padding:7px 0;border-top:1px solid var(--line);font-size:15px}
 .mesure small,.serie span{display:block}
+#liens{overflow-wrap:anywhere}
+#liens .grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px}
+#liens .card{padding:13px 16px;min-height:48px}
+#liens small{display:block;margin-top:4px}
+#liens .archives .card{background:transparent;color:var(--dim);border-color:var(--line)}
+#liens .archives h2{color:var(--dim);font-size:23px}
+#liens .archives a:hover{color:var(--gold)}
+#liens .chaine{border-top:2px solid var(--accent,var(--gold))}
+#liens .chaine a{display:inline-flex;align-items:center;min-height:44px;color:var(--gold);padding-right:20px}
+#liens ul{padding:0;list-style:none}
+#liens .note{margin:12px 0}
 </style>
 <body>
 <aside><div class="brand">Se7en AI</div><h2>Index</h2><nav></nav></aside>
@@ -390,6 +401,7 @@ a.link{display:inline-flex;align-items:center}
 <nav id="dock" aria-label="Accès rapide"></nav>
 <dialog aria-label="Tous les écrans"><div class="row"><h2>Tous les écrans</h2><button id="close">Fermer</button></div><nav></nav></dialog>
 <dialog id="confirm" aria-labelledby="question"><h2 id="question"></h2><p></p><div class="row"><button id="cancel">Annuler</button><button id="send">Confirmer</button></div></dialog>
+<main id="liens" hidden></main>
 <main id="suivi" hidden></main>
 <main id="dk" hidden></main>
 <template id="dkTemplate">
@@ -422,13 +434,13 @@ const screens = {
 }
 
 const titresSuivi={dkpc:'DictoKey PC',swp:screens.swp,acq:screens.acq}
-const moderne=id=>['st','dk',...Object.keys(titresSuivi)].includes(id)
+const moderne=id=>['st','dk','liens',...Object.keys(titresSuivi)].includes(id)
 const menu = Object.entries(screens).map(([id,name],i) =>
   (id==='factory'?'<h2>Archives</h2>':'')+'<a class="entry" href="#'+id+'"><i>'+
   String(i+1).padStart(2,'0')+'</i>'+name+(i&&!moderne(id)?'<small>ancien écran</small>':'')+'</a>'
 ).join('')+'<a class="entry" href="monitoring-v2.html#st"><i>11</i>coûts (ancien écran)</a>'+
   '<a class="entry" href="monitoring-v2.html#dk"><i>12</i>DictoKey (ancien écran)</a>'+
-  Object.entries(titresSuivi).map(([id,name],i)=>`<a class="entry" href="monitoring-v2.html#${id}"><i>${13+i}</i>${name} (ancien écran)</a>`).join('')
+  Object.entries({...titresSuivi,liens:screens.liens}).map(([id,name],i)=>`<a class="entry" href="monitoring-v2.html#${id}"><i>${13+i}</i>${name} (ancien écran)</a>`).join('')
 $('aside nav').innerHTML = $('dialog nav').innerHTML = menu
 $('#dock').innerHTML = '<a href="#home">'+icon('M3 10 12 3l9 7v11h-7v-7h-4v7H3z')+'Accueil</a>'+
   '<a href="#dk">'+icon('M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1m-7 8v4')+'DictoKey</a>'+
@@ -2429,6 +2441,77 @@ function acquisition(issues){
 return {ouvrir,fermer,go,refresh,turn}
 })()
 
+const YT_CHANNELS = [
+      { app: 'DictoKey', color: 'var(--gold)', handle: '@DictoKey', id: 'UCYSKkats9aSBw1gp0brcHaA', opened: '2026-11-07',
+        decision: 'après 5 vidéos ou le 15/12/2026 : vues venues de la recherche + installations utm_source=youtube (Play Console)' },
+      { app: 'Moonwick', color: '#c9a14a', handle: '@moonwickgame', id: 'UCfrZd0jZ_skoUMI-nOQviGw', opened: '2026-11-14',
+        decision: 'teasers du 14/11 déprogrammés le 17/11 (anciennes versions) : retournés sur le jeu actuel, reprogrammés après accord de Quang' },
+      // v2.65.0 (18/11/2026) : chaîne de tutos techniques Se7en AI (@se7en.ai réservé par YouTube → @se7enaistudio).
+      { app: 'Se7en AI (tutos)', color: '#5b8def', handle: '@se7enaistudio', id: 'UCfVRBYx-4US87-JsSx-FavA', opened: '2026-11-18',
+        decision: 'pilote de 6 vidéos ; bilan après la 6e ou le 31/03/2027 (rappel Agenda) : rétention ≥ 35 %, clic miniatures ≥ 4 %, inscrits liste d\'attente' }
+    ];
+const dateListe=d=>dateJour(d)?d.split('-').reverse().join('/'):'?'
+const tableau=v=>liste(v)?v:[]
+const texte=v=>typeof v==='string'&&v.trim()
+const lienValide=l=>texte(l.nom)&&texte(l.url)&&URL.canParse(l.url)&&/^https?:\/\//i.test(l.url)
+const onglet='target="_blank" rel="noopener noreferrer"'
+
+function groupeLiens(g){
+ const cartes=g.liens.map(l=>`<a class="card" href="${safeText(l.url)}" ${onglet}>
+   <strong>${safeText(l.nom)}</strong>${l.note?`<small>${safeText(l.note)}</small>`:''}</a>`).join('')
+ return `<section class="${g.id==='archives'?'archives':''}"><h2>${safeText(g.titre)}</h2>
+   ${g.telegram?'<p class="note">Aussi dans /apps (Telegram)</p>':''}<div class="grille">${cartes}</div></section>`
+}
+
+function chainesLiens(){
+ const chaines=YT_CHANNELS.concat(tableau(window.__YT_PRIVE).filter(c=>texte(c.id)&&texte(c.app)))
+ if(!chaines.length)return ''
+ return '<section><h2>Chaînes YouTube</h2><div class="grille">'+chaines.map(c=>{
+   const id=encodeURIComponent(c.id)
+   const couleur=/^#[0-9a-f]{6}$/i.test(c.color)?c.color:'var(--gold)'
+   return `<article class="card chaine" style="--accent:${couleur}"><strong>${safeText(c.app)}</strong>
+   <small>${safeText(c.handle||'')} · depuis le ${dateListe(c.opened)}</small>
+   <a href="https://www.youtube.com/channel/${id}/videos" ${onglet}>▶ Chaîne</a>
+   <a href="https://studio.youtube.com/channel/${id}/analytics/tab-overview/period-default" ${onglet}>Studio ↗</a>
+   ${c.decision?`<small>${safeText(c.decision)}</small>`:''}</article>`
+ }).join('')+'</div></section>'
+}
+
+function comptesLiens(src){
+ const comptes=tableau(src?.comptes).filter(c=>texte(c.p))
+ if(!comptes.length)return ''
+ const rang=c=>/^actif/.test(c.etat)?0:/supprimer/.test(c.etat)?1:/vérifier/.test(c.etat)?2:3
+ const nombre=i=>comptes.filter(c=>rang(c)===i).length
+ const lignes=[...new Set(comptes.map(c=>c.p))].flatMap(p=>comptes.filter(c=>c.p===p)
+   .sort((a,b)=>rang(a)-rang(b))).map(c=>`<li class="card">
+   <strong>${safeText(c.p)} · ${safeText(c.c??'?')}</strong>
+   <small>Projet · ${safeText(c.projet??'?')}</small><small>Connexion · ${safeText(c.cx??'?')}</small>
+   <span class="${['','red','alerte','note'][rang(c)]}">${safeText(c.etat??'?')}</span>
+   ${c.note?`<small>${safeText(c.note)}</small>`:''}<small>Vérifié · ${safeText(c.v??'?')}</small></li>`).join('')
+ return `<section><h2>Mes comptes</h2><p class="note">${comptes.length} comptes · ${nombre(0)} actifs · ${nombre(1)} à supprimer · ${nombre(2)} à vérifier · inventaire du ${dateListe(src.maj)}</p>
+   <ul class="grille">${lignes}</ul><p class="note">Source privée · « en ligne » = relu sur la plateforme · « mémoire » = d’après nos notes, à relire.</p></section>`
+}
+
+async function ouvrirLiens(){
+ const main=$('#liens')
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.5.0</small></header><div role="status">Lecture de la liste…</div>'
+ const vue=main.lastElementChild
+ try{
+   const r=await fetch('data/liens.json',{cache:'no-store'})
+   if(!r.ok)throw Error()
+   const d=await r.json()
+   if(!dateJour(d?.version)||!liste(d.groupes)||!d.groupes.length||
+     !d.groupes.every(g=>texte(g.titre)&&liste(g.liens)&&g.liens.length&&g.liens.every(lienValide)))throw Error()
+   const prive=tableau(window.__LIENS_PRIVE).filter(lienValide)
+   vue.innerHTML=d.groupes.map(groupeLiens).join('')+
+     (prive.length?groupeLiens({titre:'Projets hors Se7en AI',liens:prive}):'')+
+     chainesLiens()+comptesLiens(window.__COMPTES_PRIVE)+
+     `<p class="note">Liste du ${dateListe(d.version)} · même liste que /apps du bot</p>`
+ }catch{
+   vue.textContent='Liste data/liens.json illisible.'
+ }
+}
+
 let courante
 function naviguer(){
   const id=moderne(location.hash.slice(1))?location.hash.slice(1):'home'
@@ -2439,6 +2522,8 @@ function naviguer(){
   courante=id
   $('#home').hidden=id!=='home'
   $('#st').hidden=id!=='st'
+  $('#liens').hidden=id!=='liens'
+  if(id!=='liens')$('#liens').replaceChildren()
   document.title=screens[id]+' · Se7en AI'
   for(const a of document.querySelectorAll('nav a')){
     if(a.getAttribute('href')==='#'+id)a.setAttribute('aria-current','page')
@@ -2447,6 +2532,7 @@ function naviguer(){
   scrollTo(0,0)
   if(id==='st')sante.ouvrir()
   else if(id==='dk')dicto.ouvrir()
+  else if(id==='liens')ouvrirLiens()
   else if(moderne(id))suivi.ouvrir(id)
   else if(!$('#stamp').textContent)actualiser()
 }

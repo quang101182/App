@@ -176,7 +176,7 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
             links = await page.locator(nav+" a").evaluate_all("aa=>aa.map(a=>[a.getAttribute('href'),a.innerText])")
             assert ["#st", "08Santé"] in [[url, "".join(name.split())] for url,name in links]
             assert [url for url, name in links[1:] if "ancien écran" in name] == [
-                "monitoring-v2.html#"+k for k in "liens sv factory studio st dk dkpc swp acq".split()]
+                "monitoring-v2.html#"+k for k in "sv factory studio st dk dkpc swp acq liens".split()]
             if width == 412:
                 await page.screenshot(path=PREUVES/"tout-412.png")
         if cas == "http503":
