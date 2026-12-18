@@ -393,7 +393,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.7.2</p>
+<p class="note version">v2-1.8.0</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -722,7 +722,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.7.2'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.8.0'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1383,7 +1383,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.7.2'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.8.0'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1732,7 +1732,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.7.2'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.8.0'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2326,7 +2326,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.7.2'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.8.0'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2464,13 +2464,13 @@ function acquisition(issues){
   const waiting=valid(W?.awaiting)?W.awaiting:null
   const types=objet(W?.by_type)&&Object.values(W.by_type).every(entier)?Object.entries(W.by_type):null
   const conflict=types&&sum(Object.values(W.by_type))>W.total
-  if(waiting)issues.push([3,waiting+' demande'+(waiting>1?'s':'')+' sans réponse',jump('Répondre','queue'),'Demandes'])
+  const heading='Demandes sans réponse enregistrée'
+  if(waiting)issues.push([1,heading+' · '+waiting,jump('Vérifier les demandes','queue'),'Demandes'])
   if(W&&(!types||!valid(W.acks_sent)))issues.push([2,'Dossiers incomplets',jump('Contrôler les dossiers','ondine'),'Demandes'])
   if(W&&waiting===null)issues.push([2,'Attente inconnue',jump('Contrôler les dossiers','ondine'),'Demandes'])
   if(conflict||delta<0)issues.push([1,conflict?'Ventilation incohérente':'Recul des récupérations',jump('Examiner le détail','ondine'),conflict?'Demandes':'GitHub'])
   if(W?.total===0&&delta===0)issues.push([2,'Aucun dossier ni nouvelle récupération nette',jump('Examiner le relevé Ondine','ondine'),'Demandes et GitHub'])
-  const queue=waiting===null?empty('Demandes','leads'):box(waiting?'Réponse attendue':'Aucune réponse en attente',
-    line('Dossiers sans réponse · à '+time('leads'),waiting)+(waiting?'<p>Répondre au dossier même si un accusé a été envoyé.</p>':''))
+  const queue=waiting===null?empty('Demandes','leads'):box(heading,line('À '+time('leads'),waiting))
   const counter=k=>data(k)?.total??missing(k)
   const pages=grid(...sites.map(([slug,name,url,unit])=>box(name,'<p>'+unit+' · intention</p>'+dest(url,'https://'+url)+
     (slug==='dk'?dest('Canaux Android','#dk'):'')+
@@ -2482,9 +2482,9 @@ function acquisition(issues){
     `<p>${list.length} versions · ${sum(list.map(o=>o.files))} fichiers EXE et ZIP depuis le 02/08/2026 UTC inclus</p>`+
     (history?line('Depuis le '+snapshot+' UTC',(delta>0?'+':'')+delta):line('Variation · historique',missing('past')))+
     (list.length?fold('Versions publiques','<div id="versions">'+pagination(list)+'</div>'):''))
-  return {heading:'Demandes sans réponse',value:waiting??missing('leads'),caption:'File Ondine · '+time('leads')+' Paris',
+  return {heading,value:waiting??missing('leads'),caption:'File Ondine · '+time('leads')+' Paris',
     normal:'Compteurs lus et file vide.',cause:'Demandes et compteurs',action:jump('Vérifier les destinations','pages'),
-    note:'<small>Par page, un clic indique une intention. Aucune installation mesurée par ces sources.</small>',
+    note:'<small>Une réponse ne compte que si la demande a été marquée comme répondue ; les réponses envoyées par e-mail ne sont pas détectées.</small><small>Par page, un clic indique une intention. Aucune installation mesurée par ces sources.</small>',
     extra:'Santé · PC et Pro',open:waiting?'queue':'pages',
     blocks:block('queue','File demandes et incidents',queue)+block('pages','Pages et canaux',pages)+block('ondine','Ondine',grid(downloads,dossiers))}
 }
@@ -2544,7 +2544,7 @@ function comptesLiens(src){
 
 async function ouvrirLiens(){
  const main=$('#liens')
- main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.7.2</small></header><div role="status">Lecture de la liste…</div>'
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.8.0</small></header><div role="status">Lecture de la liste…</div>'
  const vue=main.lastElementChild
  try{
    const r=await fetch('data/liens.json',{cache:'no-store'})

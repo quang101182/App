@@ -3,7 +3,7 @@ from banc_suivi import run
 
 MATRIX = [
     (0,'pages','Demandes et compteurs','file vide','destinations','0'),
-    (3,'queue','Demandes','sans réponse','Répondre','1'),
+    (1,'queue','Demandes','Demandes sans réponse enregistrée','Vérifier les demandes','1'),
     (2,'pages','Compteur de clics · page swp','page swp indisponible','Contrôler','0'),
     (2,'pages','Demandes et GitHub','Aucun dossier','Examiner','0'),
 ]
