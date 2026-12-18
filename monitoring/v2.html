@@ -393,7 +393,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.5.2</p>
+<p class="note version">v2-1.6.0</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -724,7 +724,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.5.2'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.6.0'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -984,20 +984,63 @@ function ressources(az){
     const r=matches[0]
     if(matches.length!==1||!['production','personnel'].includes(r.groupe)||
        typeof r.app!=='string'||!r.app.trim())return {nom,niveau:'inconnu'}
-    if(!dateValide(r.at)||Date.parse(r.at)>infra.az.at||!['coupe','alerte','ok'].includes(r.niveau))
+    if(r.niveau==='inconnu'&&r.at===undefined&&r.depuis===undefined)
+      return {nom,groupe:r.groupe,app:r.app,niveau:'inconnu',explicite:true}
+    if(r.niveau==='rouvert'&&dateValide(r.depuis)&&Date.parse(r.depuis)<=infra.az.at)return r
+    if(['coupe','alerte'].includes(r.niveau)&&(!dateValide(r.at)||Date.parse(r.at)>infra.az.at))
+      return {nom,groupe:r.groupe,app:r.app,niveau:r.niveau}
+    if(!['coupe','alerte','ok'].includes(r.niveau)||!dateValide(r.at)||Date.parse(r.at)>infra.az.at)
       return {nom,groupe:r.groupe,app:r.app,niveau:'inconnu'}
     return r
   })
 }
 const identite=r=>safeText(r.nom+' · '+(r.groupe==='production'?'Production · compte Azure se7en':'Personnel · compte Azure séparé')+' · '+r.app)
+function preuveAzure(a){
+  const invalide={texte:'surveillance non prouvée'}
+  const plage=v=>Array.isArray(v)&&v.length===2&&v.every(compte)&&v[0]<=v[1]
+  const e=a?.essai
+  if(!dateValide(a?.date)||!/^T(?:[01]\d|2[0-3]):\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(a.date.slice(10))||
+     ![a.regles_actives,a.regles_total,a.alertes_30j].every(compte)||
+     ![a.webhook_conforme,a.coupure_branchee,a.ressources_ok].every(v=>typeof v==='boolean')||
+     typeof e?.date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(e.date)||!dateValide(e.date+'T00:00:00Z')||
+     !plage(e.blocage_s)||!plage(e.reouverture_s))return invalide
+  const age=Date.now()-Date.parse(a.date)
+  if(age<0)return invalide
+  const defauts=[]
+  if(!a.regles_total||a.regles_actives!==a.regles_total)defauts.push(a.regles_actives+' règles actives sur '+a.regles_total)
+  if(!a.webhook_conforme)defauts.push('webhook non conforme')
+  if(!a.coupure_branchee)defauts.push('coupure non branchée')
+  if(!a.ressources_ok)defauts.push('ressources non conformes')
+  if(defauts.length)return {texte:invalide.texte+' · '+defauts.join(' · ')}
+  const le=paris(a.date,{dateStyle:'short'})
+  if(age>840*3600000)return {texte:'à revérifier · dernier audit le '+le,classe:'warn'}
+  const duree=s=>Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')
+  return {verifie:true,texte:'surveillance vérifiée le '+le+' · '+accord(a.regles_actives,'règle active','règles actives')+
+    ' · webhook conforme · '+a.alertes_30j+' alerte'+(a.alertes_30j>1?'s':'')+' en 30 j'+
+    '<br>essai de coupure réel le '+e.date.split('-').reverse().join('/')+' (blocage en '+e.blocage_s.map(duree).join(' à ')+')'}
+}
 function azure(az){
   const rows=ressources(az)
+  const groupes=['production','personnel']
+  const preuves=groupes.map(groupe=>{
+    const preuve=preuveAzure(infra.az.donnees?.audits?.[groupe])
+    const lignes=rows.filter(r=>r.groupe===groupe)
+    for(const r of lignes)if(preuve.verifie&&r.explicite)r.niveau='calme'
+    const etats=lignes.filter(r=>['calme','rouvert'].includes(r.niveau)).map(r=>
+      identite(r)+' · '+(r.niveau==='calme'?'calme · aucune alerte reçue':'rouvert le '+date(r.depuis)+' Paris'))
+    const titre=groupe==='production'?'Production':'Personnel'
+    return {preuve,html:`<span class="${preuve.classe||'gray'}">${titre} · ${preuve.texte}</span>`+
+      etats.map(t=>'<br><span class="gray">'+t+'</span>').join('')}
+  })
   const inconnus=rows.filter(r=>r.niveau==='inconnu'&&permanentes.includes(r.nom))
   const n=inconnus.length
   const bilan=az.raison||(az.v.length?'':'aucune ressource fournie · ')+(n?
-    (n===1?'1 état inconnu':n+' états inconnus'):accord(rows.filter(r=>r.niveau!=='inconnu').length,'état daté','états datés'))
+    (n===1?'1 état inconnu':n+' états inconnus'):accord(rows.filter(r=>!['inconnu','calme'].includes(r.niveau)&&
+      (r.at||r.depuis)).length,'état daté','états datés'))
   const conseil='Vérifier l’origine du volume avant de rouvrir. Remplacer la clé si l’usage est suspect.'
   function incidentAzure(r){
+    if(!r.at)return '<div class="incident">Azure · '+(r.niveau==='coupe'?'Coupure':'Alerte')+
+      ' · date inconnue · '+identite(r)+'. Vérifier l’origine du volume.</div>'
     const quand=date(r.at)+' Paris'
     if(r.niveau==='alerte')return `<div class="incident">Azure · Alerte le ${quand} · ${identite(r)}. Vérifier l’origine du volume.</div>`
     return `<div class="incident">Azure · Coupure le ${quand} · ${identite(r)}<br>
@@ -1008,8 +1051,10 @@ function azure(az){
   }
   const tete=['coupe','alerte'].map(niveau=>rows.filter(r=>r.niveau===niveau).map(incidentAzure).join('')).join('')
   const detail=az.raison||rows.filter(r=>r.niveau==='ok').map(r=>identite(r)+' · dernier état OK le '+date(r.at)+' Paris').join('<br>')||
-    (az.v.length?'États signalés en tête':'aucune ressource fournie')
-  const note='Azure · '+bilan+' · surveillance Azure non prouvée'+
+    (az.v.length?'États indiqués plus haut':'aucune ressource fournie')
+  const sansPreuve=preuves.every(p=>p.preuve.texte==='surveillance non prouvée')
+  const note='Azure · '+bilan+(sansPreuve?' · surveillance Azure non prouvée':'')+
+    '<br>'+preuves.map(p=>p.html).join('<br>')+
     (n&&!az.raison?'<br>Vérifier la surveillance · '+inconnus.map(r=>r.app?identite(r):safeText(r.nom)).join('<br>'):'')
   return {tete,detail,note}
 }
@@ -1027,7 +1072,7 @@ async function reouverture(b){
       await chargerInfra('az',lot)
       if(lot!==generation)return
       const r=ressources(champs().az).find(r=>r.nom===cible.nom)
-      if(r&&['at','niveau','groupe','app'].every(k=>r[k]===cible[k]))confirmation=r
+      if(r?.at&&['at','niveau','groupe','app'].every(k=>r[k]===cible[k]))confirmation=r
       else retour='Coupure modifiée ou non vérifiable, demande annulée'
       return
     }
@@ -1340,7 +1385,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.5.2'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.6.0'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1686,7 +1731,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.5.2'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.6.0'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2280,7 +2325,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.5.2'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.6.0'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2498,7 +2543,7 @@ function comptesLiens(src){
 
 async function ouvrirLiens(){
  const main=$('#liens')
- main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.5.2</small></header><div role="status">Lecture de la liste…</div>'
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.6.0</small></header><div role="status">Lecture de la liste…</div>'
  const vue=main.lastElementChild
  try{
    const r=await fetch('data/liens.json',{cache:'no-store'})

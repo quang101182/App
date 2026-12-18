@@ -223,7 +223,7 @@ def run(browser, w, h, k, shots):
     for s in (*expected.get(k,('Transcription opérationnelle','Surveiller · parcours d’activation','1 échec')),
               'au total · bulle · 30 j UTC','indisponible · 28 j clos' if k=='c' else '54 / 122 · 44,26 % · 28 j clos'):
         assert s in loc('#verdict').inner_text(),loc('#verdict').inner_text()
-    assert 'v2-1.5.2' in loc('#date').inner_text()
+    assert 'v2-1.6.0' in loc('#date').inner_text()
     assert 'accès privé' in loc('#reads').text_content()
     assert loc('dialog a[href="monitoring-v2.html#dk"]').inner_text().endswith('DictoKey (ancien écran)')
     assert not loc('#scenario').count()
