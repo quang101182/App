@@ -364,6 +364,18 @@ async function batterie(worker) {
     return { ok: g.status === 429 && /Free trial limit reached \(2 transcriptions\)/.test(g.json?.error || '') && !/Monthly/.test(g.json?.error || '') && appels.groq === 0, info: `${g.status} ${g.texte.slice(0, 100)}` };
   });
 
+  await cas('quota essai try : 20 traductions → 429 « Free trial limit reached (20 translations) », et la 19e passe', async () => {
+    const env = makeEnv();
+    const key = await cleTry(env, { monthlyUsage: { [moisCourant()]: { transcriptions: 0, translations: 20 } } });
+    const r = await appeler(worker, env, '/api/deepseek', { cle: key });
+    const env2 = makeEnv();
+    const key2 = await cleTry(env2, { monthlyUsage: { [moisCourant()]: { transcriptions: 0, translations: 19 } } });
+    const r2 = await appeler(worker, env2, '/api/deepseek', { cle: key2 });
+    return { ok: r.status === 429 && /Free trial limit reached \(20 translations\)/.test(r.json?.error || '')
+      && r2.status !== 429 && !/Free trial limit/.test(r2.json?.error || ''),
+      info: `20 : ${r.status} ${r.texte.slice(0, 80)} | 19 : ${r2.status} ${r2.texte.slice(0, 80)}` };
+  });
+
   // ══ D. Messages d'expiration ══════════════════════════════════════════════
   await cas('/config : clé expirée → 403 code expired (avec expiresAt)', async () => {
     const env = makeEnv();

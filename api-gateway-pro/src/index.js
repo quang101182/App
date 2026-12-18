@@ -290,7 +290,7 @@ function checkUsageLimit(data, type) {
     if (type === 'transcription' && monthly.transcriptions >= limits.transcriptions) {
       return { blocked: true, reason: `Free trial limit reached (${limits.transcriptions} transcriptions). Buy a 30-day pack to continue.`, usage: monthly, limits };
     }
-    if (type === 'translation' && monthly.translations >= limits.transcriptions) {
+    if (type === 'translation' && monthly.translations >= limits.translations) {
       return { blocked: true, reason: `Free trial limit reached (${limits.translations} translations). Buy a 30-day pack to continue.`, usage: monthly, limits };
     }
     return { blocked: false, usage: monthly, limits };
