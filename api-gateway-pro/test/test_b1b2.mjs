@@ -263,11 +263,16 @@ for (const moteur of ['mai2', 'groq']) {
       if (panne === 'list' || (panne === 'get' ? k === 'cc:coupe' : k.startsWith('sante:'))) throw Error(panne);
       return origine(k, ...args);
     };
+    appels.length = 0;
     assert.deepEqual(await b.dictee(), temoin);
+    assert.deepEqual(appels, [moteur]);
+    assert.equal(b.valeurs.get('cc:jour:' + j), '5');
+    assert.equal(b.events().length, panne === 'put' ? 0 : 1);
     if (panne === 'get') b.kv.get = origine;
     if (panne === 'put') assert.equal(b.ecritures.filter(k => k.startsWith('perte:')).length, 1);
     const bilan = await b.get();
     assert.equal(bilan.garde.qualite_collecte, 'degradee', panne);
+    assert.equal(bilan.garde.cumul_s, panne === 'list' ? null : panne === 'put' ? 0 : 5);
     if (panne !== 'get') assert.equal(bilan.sante.couverture.etat, 'inconnue');
     else assert.equal(b.events()[0].lecture_degradee, true);
   }
