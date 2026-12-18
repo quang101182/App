@@ -180,7 +180,7 @@ amont = { outputs: [{ type: 'text', text: 'oui' }], usage: {
 } };
 await mixte.route(gemini, '{}', jarvis);
 assert.equal(mixte.journal('ce:').length, 2);
-assert.deepEqual(mixte.journal('ce:')[1], { m: 'gemini', s: 4, u: 0.0002, producteur, source_prix: 'bareme', duree: 'mesuree' });
+assert.deepEqual(mixte.journal('ce:')[1], { at: instant, m: 'gemini', s: 4, u: 0.0002, producteur, source_prix: 'bareme', duree: 'mesuree' });
 const seul = await banc();
 await seul.route(gemini, '{}', jarvis);
 assert.equal((await seul.detail()).couverture.facturables, 0);
