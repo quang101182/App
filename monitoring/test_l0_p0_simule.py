@@ -1,4 +1,4 @@
-﻿"""Chromium hors ligne. Ajouter --mutations pour retirer chaque garde dans le HTML servi."""
+"""Chromium hors ligne. Ajouter --mutations pour retirer chaque garde dans le HTML servi."""
 import re
 import sys
 from datetime import datetime, timezone
@@ -247,4 +247,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
