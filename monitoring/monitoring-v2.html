@@ -339,16 +339,6 @@
     .churn-info { font-size: .9rem; }
     .dk-stale { margin-bottom: 14px; }
     .dk-sub2 { margin-top: 20px; }
-    .cost-list { display: grid; gap: 9px; }
-    .cost-row { display: flex; align-items: center; gap: 12px; }
-    .cost-label { flex: 0 0 110px; color: var(--ink-muted); font-size: .8rem; }
-    .cost-bar-bg { flex: 1; height: 11px; overflow: hidden; border-radius: 6px; background: rgba(255, 255, 255, .06); }
-    .cost-bar-bg i { display: block; height: 100%; border-radius: inherit; }
-    .cost-bar-bg i.c0 { background: linear-gradient(90deg, #7c5cff, #a68bff); }
-    .cost-bar-bg i.c1 { background: linear-gradient(90deg, var(--accent), #7cc0ff); }
-    .cost-bar-bg i.c2 { background: linear-gradient(90deg, var(--good), #6ee7a8); }
-    .cost-amount { flex: 0 0 62px; color: var(--ink); font-size: .8rem; text-align: right; font-variant-numeric: tabular-nums; }
-    .cost-total { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); color: var(--ink); font-weight: 750; font-size: .84rem; }
     .panel-content .acq-sub:first-child { margin-top: 0; }
 
     /* P3b3 — Charts & jauges */
@@ -784,6 +774,25 @@
       .st-allbtn { margin-left: 0; }
       .st-filt-lbl { flex-basis: 100%; }
     }
+
+    .dk-essential { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .dk-essential .kpi-value, #dk2-play .kpi-value { font-size: clamp(1.05rem, 2vw, 1.65rem); overflow-wrap: anywhere; }
+    .dk-future, #dk2-fiabilite .panel-toggle { color: var(--ink-muted); background: #191c22; }
+    .dk-future { border-style: dashed; align-content: center; }
+    #dk-devices { scroll-margin-top: 85px; }
+    #dk-incident { width: 100%; margin-top: 12px; padding: 14px; color: var(--crit); border: 1px solid; border-radius: var(--radius); background: var(--surface); }
+    .dk-tools, .dk-options { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    .dk-tools { justify-content:space-between; margin:14px 0; font-size:.88rem; }
+    .dk-options button { background:transparent; color:var(--ink-muted); border:1px solid var(--line-strong); border-radius:24px; padding:8px 12px; }
+    .dk-options [aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+    .dk-fold { margin:12px 0; border-top:1px solid var(--line); padding-top:10px; font-size:.86rem; }
+    .dk-fold summary { cursor:pointer; font-weight:650; margin-bottom:8px; }
+    .dk-grid, #dk2-activation .fb-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); overflow-wrap:anywhere; }
+    .dk-grid .step-head, .dk-fold .step-head, #dk2-activation .step-head { gap:8px; margin-top:7px; flex-wrap:wrap; }
+    @media(max-width:1050px) {
+      .dk-essential { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .dk-future { order:1; grid-column:1/-1; min-height:0; text-align:center; padding:10px; }
+    }
   </style>
 </head>
 <body>
@@ -805,7 +814,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.75.1-icone';
+    const VERSION = 'v2.76.0-dk-refonte';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -1183,7 +1192,7 @@
         const cfg = getApp(key);
         if (cfg.auth === 'token' && !getToken(cfg)) return;
         try {
-          const d = await fetchApp(cfg, signal);
+          const d = await (key === 'dk' ? fetchDk(cfg, signal, acqP) : fetchApp(cfg, signal));
           state.cache.set(key, d); state.loadedAt.set(key, new Date()); state.error.delete(key); persistCache(key, d);
           echecAccueil.delete(key);
         } catch (e) {
@@ -1300,26 +1309,6 @@
 
     function KpiTile(label, value, note) { return `<article class="kpi-tile"><div class="kpi-label">${safeText(label)}</div><div class="kpi-value">${safeText(value)}</div><div class="kpi-note">${safeText(note)}</div></article>`; }
     function FunnelBar(label, value, width) { return `<div class="funnel-step"><div class="funnel-meta"><strong>${safeText(label)}</strong><span>${safeText(value)}</span></div><div class="funnel-bar"><i style="--bar-width:${Math.max(0, Math.min(100, width))}%"></i></div></div>`; }
-    // P2 : les cartes produit affichent les KPI PUBLICS (visites / clics sortants) disponibles dès maintenant.
-    // Les KPI payants (MRR, abonnés actifs) s'ajouteront au lot P3 avec les endpoints token-gated.
-    // v2.50.0 — un produit SANS site vitrine (DictoKey PC : présenté sur le hub se7enai.com) affichait
-    // « Données — / Lot P3 », texte d'attente du chantier de juillet (P3 livré depuis). On montre ce qui
-    // est mesuré : les clics du hub vers ce produit (même compteur que l'onglet Acquisition).
-    function hubOnlyMeta(app, acq) {
-      const bb = (acq && acq.se7 && acq.se7.clicks && acq.se7.clicks.by_btn_all) || null;
-      const n = bb ? acqInt(bb[`out:${app.name}`]) : null;
-      return `<span class="pm-item"><span>Site dédié</span><strong>aucun</strong></span><span class="pm-item"><span>Clics depuis le hub</span><strong>${n == null ? '—' : n}</strong></span>`;
-    }
-    function ProductCard(app, acq) {
-      const d = acq && acq[app.key];
-      const vTot = d ? acqInt((d.visit || {}).total) : null;
-      const out = d ? acqSiteOut(acq, app.key) : null;
-      const w = (vTot && vTot > 0) ? Math.max(2, Math.min(100, Math.round((out / vTot) * 100))) : 0;
-      const meta = d
-        ? `<span class="pm-item"><span>Visites</span><strong>${vTot}</strong></span><span class="pm-item"><span>Clics sortants</span><strong>${out}</strong></span>`
-        : hubOnlyMeta(app, acq);
-      return `<button class="product-card" type="button" data-route="${app.key}" style="--product-color:${app.color}"><span class="product-name">${safeText(app.name)}</span><span class="product-meta">${meta}</span><span class="product-progress"><i style="width:${w}%"></i></span></button>`;
-    }
     function Alert(level, title, message) { const color = level === 'critique' ? 'var(--crit)' : level === 'ok' ? 'var(--good)' : 'var(--warn)'; return `<article class="alert" style="--alert-color:${color}"><span class="alert-badge">${safeText(level)}</span><span class="alert-message"><strong>${safeText(title)}</strong> — ${safeText(message)}</span></article>`; }
     // État plié/déplié persisté par panneau (clé = son id, stable d'une session à l'autre).
     // On ne stocke QUE les panneaux que Quang a explicitement bougés : un nouveau panneau garde son défaut,
@@ -1328,13 +1317,11 @@
     function loadPanelState() { try { return JSON.parse(localStorage.getItem(PANEL_LS)) || {}; } catch (e) { return {}; } }
     let panelState = loadPanelState();
     function savePanelState() { try { localStorage.setItem(PANEL_LS, JSON.stringify(panelState)); } catch (e) {} }
-    // v2.56.0 — réorganisation de l'onglet DictoKey (maquette v0.3) : les états mémorisés des anciens panneaux
-    // `dk-*` (dont « Appareils », déplié) primeraient sur les nouveaux défauts. On les oublie UNE fois, puis
-    // les choix de Quang sont de nouveau mémorisés normalement.
-    const PANEL_REV_LS = 'monitoring_v2_panels_rev', PANEL_REV = '2';
+    // Réinitialiser une seule fois les anciens choix DictoKey après le changement d'ordre.
+    const PANEL_REV_LS = 'monitoring_v2_panels_rev', PANEL_REV = '3';
     try {
       if (localStorage.getItem(PANEL_REV_LS) !== PANEL_REV) {
-        Object.keys(panelState).forEach(k => { if (k.startsWith('dk-')) delete panelState[k]; });
+        Object.keys(panelState).forEach(k => { if (/^dk2?-/.test(k)) delete panelState[k]; });
         savePanelState(); localStorage.setItem(PANEL_REV_LS, PANEL_REV);
       }
     } catch (e) {}
@@ -1634,18 +1621,17 @@
     // === P3b1 — DictoKey : données + helpers (parité stricte avec render(), index.html v1.23.0) ===
     const DK_GATEWAY = 'https://api-gateway-dictokey.quang101182.workers.dev';
     const DK_PERIOD = '7d';
-    const TRACKING_BASELINE_VISITS = 1874;   // visites au 14/04/2026, démarrage du tracking clics sendBeacon (l.2728)
 
-    async function fetchDk(cfg, signal) {
+    async function fetchDk(cfg, signal, acqP) {
       const headers = { Authorization: `Bearer ${getToken(cfg)}` };
       const j = async url => { const r = await fetch(url, { signal, headers }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); };
-      const pub = (url, fallback) => fetch(url, { signal }).then(r => r.json()).catch(() => fallback);
+      const pub = url => fetch(url, { signal }).then(r => r.ok ? r.json() : null).catch(() => null);
       const [mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv, cout] = await Promise.all([
         j(`${DK_GATEWAY}/admin/monitoring?period=${DK_PERIOD}&advanced=1`),
         j(`${DK_GATEWAY}/admin/stats`),
         j(`${DK_GATEWAY}/admin/devices`),
-        pub(`${ACQ_GATEWAY}/api/visit?page=dk`, { total: 0, today: 0 }),
-        pub(`${ACQ_GATEWAY}/api/click?page=dk`, { total: 0, today: 0, by_btn: {} }),
+        acqP ? acqP.then(a => a.dk.visit) : pub(`${ACQ_GATEWAY}/api/visit?page=dk`),
+        acqP ? acqP.then(a => a.dk.clicks) : pub(`${ACQ_GATEWAY}/api/click?page=dk`),
         // Play Store toléré (403 possible pendant la propagation Google). AWAITÉ ici, contrairement au prod qui le
         // lance en fire-and-forget depuis render() → la race condition du prod (window._kpiDevicesCtx + re-render
         // via updateKpiDevices) disparaît. Chiffres finaux identiques, un seul rendu.
@@ -1660,14 +1646,6 @@
       return { mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv, cout };
     }
 
-    function dkPctChange(today, yesterday) {
-      if (yesterday === 0 && today === 0) return { text: '—', cls: 'neutral' };
-      if (yesterday === 0) return { text: '+∞', cls: 'up' };
-      const p = Math.round(((today - yesterday) / yesterday) * 100);
-      if (p > 0) return { text: `+${p}%`, cls: 'up' };
-      if (p < 0) return { text: `${p}%`, cls: 'down' };
-      return { text: '0%', cls: 'neutral' };
-    }
     function dkFmtDateTime(s) { const d = new Date(s); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
     // UTC forcé : last_data_date / window_* viennent du Worker qui parse les CSV Google en UTC (l.2957-2971).
     function dkPlayDate(iso) { return iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', timeZone: 'UTC' }) : '?'; }
@@ -1737,7 +1715,7 @@
     // v2.56.0 — statut du jour de chaque appareil Android, demandé par Quang le 07/11 (« gratuit, 100 ou 30 ? »).
     // Offre = `effectiveTier` (appliquée à la DERNIÈRE requête), à défaut `tier`. « Premium » ici = appareils, pas
     // abonnés : un essai Google gratuit est un abonnement actif → ne JAMAIS l'additionner aux abonnés Google.
-    function dkRenderStatuts(devices, bienv) {
+    function dkRenderStatuts(devices, bienv, support = false) {
       const c = { bienv: 0, free: 0, premium: 0, pro: 0 }, a = { bienv: 0, free: 0, premium: 0, pro: 0 };
       const depuis7 = Date.now() - 7 * 86400000;
       devices.forEach(d => {
@@ -1749,12 +1727,14 @@
       });
       const mode = bienv && bienv.config && bienv.config.mode;
       const carte = (n, actifs, titre, sous) => `<div class="dk-statut"><b>${n}</b><span>${titre}</span><br><span>${sous} · ${actifs} actif${actifs > 1 ? 's' : ''} 7 j</span></div>`;
+      if (support) return `<details class="dk-fold"><summary>Premium (appareils) · support</summary>
+          ${carte(c.premium, a.premium, 'Premium (appareils)', '1 000/jour')}
+          <p class="acq-when">Statut au dernier passage, essais compris. Le stock payant vient du rapport Google.</p></details>`;
       return `<div class="dk-statuts">`
         + carte(c.bienv, a.bienv, '🎁 Gratuits en semaine de bienvenue', mode === 'on' || mode === 'test' ? '100 dictées/jour' : 'interrupteur inactif')
         + carte(c.free, a.free, 'Gratuits', '30 dictées/jour')
-        + carte(c.premium, a.premium, 'Premium (appareils)', '1 000/jour')
         + carte(c.pro, a.pro, 'Pro (offerts par toi)', '1 000/jour')
-        + `</div><p class="acq-when">Tous les appareils Android enregistrés, fantômes compris (la liste « Appareils » les masque par défaut). Offre appliquée au dernier passage de chaque appareil (règle de la passerelle, semaine_bienvenue.js). « Premium » compte des appareils, essais compris : les abonnés payants sont ceux de Google.</p>`;
+        + `</div><p class="acq-when">Tous les appareils Android enregistrés, fantômes compris (la liste « Appareils » les masque par défaut). Offre appliquée au dernier passage de chaque appareil (règle de la passerelle, semaine_bienvenue.js).</p>`;
     }
     function dkBienvenueJour(d, bienv) {
       const cfg = bienv && bienv.config;
@@ -1797,14 +1777,6 @@
       const tail = sorted.slice(n).reduce((s, e) => s + e[1], 0);
       return tail > 0 ? sorted.slice(0, n).concat([['Autres', tail]]) : sorted.slice(0, n);
     }
-    function dkFlagEmoji(code) {
-      if (!code || code === 'Inconnu') return '❓ Inconnu';
-      if (code === 'Autres') return 'Autres';
-      if (code.length !== 2) return code;
-      const RIA = 0x1F1E6, A = 0x41;
-      try { return String.fromCodePoint(RIA + code.toUpperCase().charCodeAt(0) - A) + String.fromCodePoint(RIA + code.toUpperCase().charCodeAt(1) - A) + ' ' + code.toUpperCase(); }
-      catch (e) { return code; }
-    }
     const DK_LANG_MAP = { French: 'Français', English: 'Anglais', Spanish: 'Espagnol', German: 'Allemand', Italian: 'Italien', Portuguese: 'Portugais', Dutch: 'Néerlandais', Russian: 'Russe', Chinese: 'Chinois', Japanese: 'Japonais', Korean: 'Coréen', Arabic: 'Arabe' };
     function dkMapLang(k) { return k === 'Autres' ? 'Autres' : (DK_LANG_MAP[k] || k); }
 
@@ -1825,8 +1797,7 @@
 
     function dkMountCharts(payload) {
       if (!payload || !payload.mon || typeof Chart === 'undefined') return;
-      const { mon, dev } = payload;
-      const ds = dkDeviceStats(dev);
+      const { mon } = payload;
 
       // DAU quotidien — série UNIQUE → pas de légende (le titre nomme la série)
       const dau = ((mon.dau && mon.dau.daily) || []).slice().reverse();
@@ -1840,21 +1811,20 @@
           scales: { x: dkAxis(), y: { beginAtZero: true, ticks: { color: DK_INK_MUTED, stepSize: 1 }, grid: { color: DK_GRID } } } }
       });
 
-      // Activité quotidienne — 4 séries empilées, spacer 2px couleur surface entre segments
+      // Le détail par opération mélange PC et mobile. Seul le total est ventilé.
       const act = (mon.daily || []).slice().reverse();
       const elAct = document.getElementById('dk-chart-activity');
       if (elAct) dkCharts.activity = new Chart(elAct, {
         type: 'bar',
         data: { labels: act.map(d => d.date.slice(5)),
-          datasets: ['transcribe', 'rewrite', 'correct', 'translate'].map((ep, i) => ({
-            label: DK_EP_LABELS[ep], data: act.map(d => (d[ep] && d[ep].count) || 0),
-            backgroundColor: DK_SERIES[i], borderColor: DK_SURFACE, borderWidth: 2, borderRadius: 4, borderSkipped: false })) },
+          datasets: [{ label: 'Requêtes mobiles', data: act.map(d => d.by_platform?.mobile ?? null),
+            backgroundColor: DK_SERIES[0], borderRadius: 4 }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: dkLegend(true),
           scales: { x: { stacked: true, ticks: { color: DK_INK_MUTED }, grid: { color: DK_GRID } },
                     y: { stacked: true, beginAtZero: true, ticks: { color: DK_INK_MUTED }, grid: { color: DK_GRID } } } }
       });
 
-      // Latence P50 quotidienne — spanGaps pour ne pas inventer de continuité sur les trous
+      // Latence moyenne quotidienne — spanGaps pour ne pas inventer de continuité sur les trous
       const lat = (mon.latency && mon.latency.daily || []).slice().reverse();
       const elLat = document.getElementById('dk-chart-latency');
       if (elLat && lat.length && lat.some(d => d.transcribe || d.rewrite || d.correct || d.translate)) {
@@ -1864,7 +1834,7 @@
           data: { labels: lat.map(d => d.date ? d.date.slice(5) : ''),
             datasets: eps.map((ep, i) => ({ label: DK_EP_LABELS[ep] || ep, borderColor: DK_SERIES[i],
               backgroundColor: 'transparent', borderWidth: 2, tension: .3, pointRadius: 4, spanGaps: true,
-              data: lat.map(d => d[ep] ? (d[ep].p50 || 0) / 1000 : null) })) },
+              data: lat.map(d => d[ep] ? d[ep].avg / 1000 : null) })) },
           options: { responsive: true, maintainAspectRatio: false,
             plugins: { legend: { labels: { color: DK_INK_MUTED, boxWidth: 12, usePointStyle: true } },
               tooltip: { mode: 'index', intersect: false, callbacks: { label: c => ` ${c.dataset.label} : ${c.parsed.y != null ? c.parsed.y.toFixed(2) + 's' : '—'}` } } },
@@ -1885,72 +1855,17 @@
 
       // Donut langues dictées
       dkDonut('dk-chart-lang', Object.entries((mon.summary && mon.summary.transcribe && mon.summary.transcribe.top_langs) || {}), dkMapLang);
-      // Donut Top pays actifs — fantômes EXCLUS via le helper unifié (surtout pas une 4e variante du test)
-      const agg = {};
-      ds.devicesList.forEach(d => { if (dkIsPhantom(d)) return; const c = d.country || 'Inconnu'; agg[c] = (agg[c] || 0) + 1; });
-      dkDonut('dk-chart-country', Object.entries(agg), dkFlagEmoji);
     }
 
-    // === P3b4 — Firebase / Adoption v2.61 / Attribution v2.61.7 (parité stricte, index.html l.3073-3440) ===
-    // ⚠ Fraîcheur : Firebase = J-1 (cache KV 1h), à ne pas mélanger avec Play (snapshot J-2..J-7) ni le KV (live).
-    const DK_AI_REGEX = /ai[\s\-_]*assistant|chatgpt|perplexity|claude|gemini|copilot/i;
     const dkPct = (n, d) => d > 0 ? Math.round(n / d * 100) : 0;
     const dkNum = v => typeof v === 'number' ? v.toLocaleString('fr-FR') : (v || '—');
-    function dkBadge(totalEvents) {
-      return totalEvents > 0
-        ? `<span class="st-badge st-ok">✅ ${dkNum(totalEvents)} events 7j</span>`
-        : `<span class="st-badge st-wait">⏳ En attente</span>`;
-    }
-
-    function renderDkFirebase(fb) {
-      const a = fb && fb.aggregated;
-      if (!a || !a.d7) return `<div class="no-data">⏳ En attente data Firebase…</div>`;
-      const d7 = a.d7, ev = a.events || {};
-      const v = n => (ev[n] && ev[n].count) || 0;
-      // NB : « Sessions 7j » existe côté prod mais est MASQUÉ (HTML l.1056) → non porté, comme le reste du code mort.
-      const kpis = `<div class="kpi-grid">`
-        + KpiTile('👥 Actifs 7j', dkNum(d7.active_users), 'utilisateurs avec session')
-        + KpiTile('✨ Nouveaux 7j', dkNum(d7.new_users), 'first_open')
-        + KpiTile('📤 Désinstalls 7j', dkNum((ev.app_remove && ev.app_remove.count) || 0), `${(ev.app_remove && ev.app_remove.users) || 0} users distincts`)
-        + `</div>`;
-      const fo = v('first_open'), bf = v('bubble_first_use'), imef = v('ime_first_use');
-      const fd = v('first_dictation'), dd = v('daily_dictation'), pp = v('premium_purchase'), qe = v('quota_exceeded');
-      const p = (n, d) => d > 0 ? ` <span class="muted">(${Math.round(n / d * 100)}%)</span>` : '';
-      const funnel = `<div class="fb-funnel">`
-        + `<div>📲 first_open : <b>${dkNum(fo)}</b></div>`
-        + `<div class="ind">↳ 🫧 bulle : <b>${bf}</b>${p(bf, fo)}</div>`
-        + `<div class="ind">↳ ⌨ IME : <b>${imef}</b>${p(imef, fo)}</div>`
-        + `<div>🎤 first_dictation : <b>${fd}</b>${p(fd, fo)}</div>`
-        + `<div>🔁 daily_dictation : <b>${dkNum(dd)}</b></div>`
-        + `<div>🚪 quota_exceeded : <b>${qe}</b></div>`
-        + `<div>💎 premium_purchase : <b>${pp}</b>${p(pp, fo)}</div></div>`;
-      // Sources d'acquisition + bandeau IA (channel « AI Assistant » natif GA4 depuis le 13/05/2026, sinon noyé)
-      const ch = a.acquisition_channels || [];
-      let sources;
-      if (!ch.length) sources = '<div class="no-data">Aucune donnée</div>';
-      else {
-        const totalSessions = ch.reduce((s, c) => s + (c.sessions || 0), 0);
-        const aiSessions = ch.filter(c => DK_AI_REGEX.test(c.channel)).reduce((s, c) => s + (c.sessions || 0), 0);
-        const aiPct = totalSessions > 0 ? (aiSessions / totalSessions * 100) : 0;
-        // Libellés repris À L'IDENTIQUE du prod (ne pas reformuler : « Phase 0/1/2 » renvoie aux phases GEO).
-        sources = aiSessions > 0
-          ? `<div class="ai-banner on">🤖 Trafic AI Assistant : <b>${aiSessions}</b> sessions (${aiPct.toFixed(1)}% du total)</div>`
-          : `<div class="ai-banner off">🤖 Trafic AI Assistant : <b>0</b> sessions 7j (Phase 0/1/2 GEO live 29/05 — à re-mesurer J+30/+60/+90)</div>`;
-        sources += ch.slice(0, 8).map(c => {
-          const isAi = DK_AI_REGEX.test(c.channel);
-          return `<div class="src-row${isAi ? ' is-ai' : ''}">${isAi ? '🤖 ' : ''}${safeText(c.channel)} : <b>${c.new_users}</b> nouveaux · ${c.sessions} sessions</div>`;
-        }).join('');
-      }
-      return kpis + `<div class="fb-grid"><div><div class="chart-title dk-sub2">🎯 Funnel d’activation 7j</div>${funnel}</div>`
-        + `<div><div class="chart-title dk-sub2">🌍 Sources d’acquisition 7j</div><div class="fb-sources">${sources}</div></div></div>`;
-    }
 
     // v2.45.0 — « Bulle ou clavier ? » (question de Quang, 08/10/2026). Source : GET /admin/source-split
     // (gateway DictoKey v1.8.0), alimenté par l'en-tête X-Source envoyé par l'app à partir de la v2.71.0.
     // ⚠ Avant la v2.71.0, aucune app n'envoyait l'origine : un zéro ici veut dire « pas encore mesuré »,
     // jamais « personne n'utilise la bulle ».
     function renderDkSourceSplit(src) {
-      if (!src || !src.j7) return `<div class="no-data">⏳ Route /admin/source-split indisponible</div>`;
+      if (!src?.j7 || !src?.j30) return `<div class="no-data">donnée indisponible</div>`;
       const bloc = (p, titre) => {
         const u = p.utilisateurs, d = p.dictees;
         const tot = u.bulle_seule + u.clavier_seul + u.les_deux + u.autres;
@@ -1967,21 +1882,21 @@
           + (d.interpreter ? ` · interprète ${dkNum(d.interpreter)}` : '') + (d.notification ? ` · notification ${dkNum(d.notification)}` : '') + `</div></div>`;
       };
       return `<div class="donut-grid">${bloc(src.j7, '7 derniers jours')}${bloc(src.j30, '30 derniers jours')}</div>`
-        + `<div class="lg-row" style="opacity:.6;font-size:12px">${src.note || ''}</div>`;
+        + `<div class="lg-row" style="opacity:.6;font-size:12px">${safeText(src.note || '')}</div>`;
     }
 
     // v2.46.0 — Nouvel accueil (app v2.74.0, refonte 21/10/2026). Source : GET /admin/funnel?days=28 (gateway v1.11.0),
     // entonnoirs FERMÉS par utilisateur. GA4 ne renvoie pas les étapes à 0 : une étape absente des lignes = 0.
     // Tant que la v2.74.0 n'est pas en production, seule l'étape first_open existe : on le dit au lieu d'afficher 0 %.
     function renderDkAccueil(fun) {
-      if (!fun || !fun.funnels) return `<div class="no-data">⏳ Route /admin/funnel indisponible</div>`;
+      if (!fun || !fun.funnels) return `<div class="no-data">donnée indisponible</div>`;
       const LIB = { first_open: 'Installation (1ʳᵉ ouverture)', onb_try_started: 'Essai de dictée lancé', onb_try_succeeded: 'Essai réussi',
         onboarding_completed: 'Accueil terminé', first_dictation: '1ʳᵉ vraie dictée', onb_path_bubble: 'Choix : bulle',
         onb_path_keyboard: 'Choix : clavier', onb_perm1_ok: 'Autorisation 1 sur 2', onb_perm2_ok: 'Autorisation 2 sur 2',
         onb_rehearsal_ok: 'Répétition réussie', 'onb_rehearsal_ok|first_dictation': '1ʳᵉ dictée réussie' };
       const bloc = (key, titre) => {
         const f = fun.funnels[key];
-        if (!f || f.error) return `<div class="fb-card"><div class="chart-title">${titre}</div><div class="no-data">⚠ ${safeText((f && f.error) || 'entonnoir absent')}</div></div>`;
+        if (!f?.steps || !f?.rows || f.error) return `<div class="fb-card"><div class="chart-title">${titre}</div><div class="no-data">⚠ ${safeText((f && f.error) || 'donnée indisponible')}</div></div>`;
         const byStep = {};
         (f.rows || []).forEach(r => { const m = /^(\d+)\.\s/.exec(r.step || ''); if (m) byStep[Number(m[1]) - 1] = r.users || 0; });
         const vals = f.steps.map((_, i) => byStep[i] || 0);
@@ -2006,20 +1921,17 @@
     // l'entonnoir à 3 étapes la perdait (11 contre 29 au bilan du 07/11). Ventilé par canal ; ligne RESERVED_TOTAL = total.
     function renderDkPremiereDictee(fun) {
       const f = fun && fun.funnels && fun.funnels.premiere_dictee;
-      if (!f) return `<div class="no-data">⏳ Entonnoir « premiere_dictee » indisponible (passerelle ≥ 1.17.1)</div>`;
-      if (f.error) return `<div class="no-data">⚠ ${safeText(f.error)}</div>`;
-      const par = {};
-      (f.rows || []).forEach(r => { const m = /^(\d+)\.\s/.exec(r.step || ''); if (!m) return;
-        const c = r.breakdown || 'RESERVED_TOTAL'; (par[c] = par[c] || [0, 0])[Number(m[1]) - 1] = r.users || 0; });
-      const tot = par.RESERVED_TOTAL || [0, 0];
-      if (!tot[0]) return `<div class="no-data">⏳ Pas encore de donnée</div>`;
+      if (!f?.rows) return DK_NA;
+      const par = Object.fromEntries(dkSteps(f));
+      const tot = par.RESERVED_TOTAL;
+      if (!tot?.[0] || tot[1] == null) return DK_NA;
       const LIB = { 'Organic Search': 'Recherche Play (naturel)', Direct: 'Direct', 'Cross-network': 'Cross-network (Google)',
         Unassigned: 'Non attribué', 'Paid Other': 'Pub (autre)', 'Paid Search': 'Pub Recherche Google', Referral: 'Site référent' };
       const ligne = (lib, v) => `<div class="step"><div class="step-head"><span>${safeText(lib)}</span>`
         + `<b>${dkNum(v[1])} / ${dkNum(v[0])} · ${dkPct(v[1], v[0])} %</b></div>`
-        + `<div class="step-bar"><i style="width:${Math.max(2, Math.min(100, v[0] > 0 ? v[1] / v[0] * 100 : 0))}%"></i></div></div>`;
-      const canaux = Object.keys(par).filter(c => c !== 'RESERVED_TOTAL').sort((a, b) => par[b][0] - par[a][0]);
-      return `<div class="fb-card"><div class="chart-title">Installations qui font une 1ʳᵉ vraie dictée</div>${ligne('Total', tot)}`
+        + `<div class="step-bar"><i style="width:${Math.max(0, Math.min(100, v[0] > 0 ? v[1] / v[0] * 100 : 0))}%"></i></div></div>`;
+      const canaux = Object.keys(par).filter(c => c !== 'RESERVED_TOTAL' && par[c][0] && par[c][1] != null).sort((a, b) => par[b][0] - par[a][0]);
+      return `<div class="fb-card">${ligne('Total', tot)}`
         + canaux.map(c => ligne(LIB[c] || c, par[c])).join('') + `</div>`
         + `<div class="lg-row" style="opacity:.6;font-size:12px">${fun.days || 28} jours · 1ʳᵉ dictée / installations, par canal d’arrivée · un canal sous 10 installations ne donne pas un taux fiable · robots et build dev exclus · données J-1 (cache 1 h)</div>`;
     }
@@ -2157,7 +2069,7 @@
       if (!rows) {
         if (err && /not a valid dimension/i.test(err))
           return `<div class="no-data">⚙ Dimension GA4 « feature » pas encore déclarée (Administration › Définitions personnalisées)</div>`;
-        return `<div class="no-data">⏳ ${err ? safeText(err) : 'En attente'}</div>`;
+        return `<div class="no-data">⏳ ${err ? safeText(err) : DK_NA}</div>`;
       }
       if (!rows.length) return `<div class="no-data">⏳ Pas encore de donnée — mesuré à partir de l’app v2.74.0</div>`;
       const LIB = { interpreter: 'Interprète', copy_last: 'Copier la dernière dictée', translate_clipboard: 'Traduire le presse-papiers',
@@ -2175,134 +2087,6 @@
         const src = Object.keys(p.src).sort((a2, b) => p.src[b] - p.src[a2]).map(s => `${safeText(s)} ${p.src[s]}`).join(' · ');
         return `<div class="sm">• <b>${safeText(LIB[k] || k)}</b> : ${dkNum(p.count)} fois, ${dkNum(p.users)} utilisateurs <i>(${src})</i></div>`;
       }).join('') + `<div class="lg-row" style="opacity:.6;font-size:12px">7 jours · aucun texte n’est envoyé, seulement le nom de la fonction et son origine</div>`;
-    }
-
-    function renderDkAdoption(fb) {
-      const ad = fb && fb.aggregated && fb.aggregated.adoption_v261;
-      if (!ad) return `<div class="no-data">⏳ En attente</div>`;
-      let totalEvents = 0;
-      ['onboarding_completed', 'onboarding_step_view', 'permission_denied', 'bubble_activation_post_onboarding']
-        .forEach(k => (ad[k] || []).forEach(r => { totalEvents += (r.count || 0); }));
-
-      // 1) Choix du flow (ime_only vs with_bubble)
-      const flowRows = ad.onboarding_completed || [];
-      let flow;
-      if (!flowRows.length) flow = '<div class="no-data">⏳ Aucun event <code>onboarding_completed</code> sur 7j</div>';
-      else {
-        const totalUsers = flowRows.reduce((a2, r) => a2 + (r.users || 0), 0);
-        let ime = 0, bub = 0;
-        flowRows.forEach(r => { if (r.flow === 'ime_only') ime = r.users || 0; else if (r.flow === 'with_bubble') bub = r.users || 0; });
-        flow = `<div class="big">${dkNum(totalUsers)} <span>users ont fini l’onboarding</span></div>`
-          + `<div class="lg-row"><i class="sw s1"></i>🫧 with_bubble : <b>${bub}</b> (${dkPct(bub, totalUsers)}%)</div>`
-          + `<div class="lg-row"><i class="sw s2"></i>⌨ ime_only : <b>${ime}</b> (${dkPct(ime, totalUsers)}%)</div>`
-          + `<div class="split-bar">${totalUsers > 0 ? `<i class="s1" style="width:${dkPct(bub, totalUsers)}%"></i><i class="s2" style="width:${dkPct(ime, totalUsers)}%"></i>` : ''}</div>`;
-      }
-      // 2) Conversion du bandeau, par déclencheur.
-      // ⚠ Ne JAMAIS afficher « 0 % » quand `completed` est absent : un zéro affirmé déclenche des décisions
-      // (on a failli refaire un flow d'activation qui marche), un trou déclaré en empêche.
-      // Bug app v2.64.1 et antérieures — 3 défauts empilés, vérifiés dans le code le 16/07/2026 :
-      //   1. AnalyticsManager.kt:219-220 utilise putBoolean() → Firebase Analytics n'accepte que String/long/double
-      //      → `started` et `completed` sont DROPPÉS par le SDK, d'où « (not set) » et jamais « false ».
-      //      Preuve croisée : `trigger` (putString, l.221) du MÊME Bundle remonte, lui, parfaitement.
-      //   2. Aucun call-site ne passe completed=true (MainActivity.kt:766 et NotificationHelper.kt:610 le
-      //      passent en dur à false) → le numérateur n'existe pas dans le code. L'activation réussie
-      //      (MegaActivationSlide.kt:322-328, `startService(FloatingBubbleService)`) ne logge que onboarding_completed.
-      //   3. Asymétrie : main_banner = tap (onClick), post_dictation_notif = impression (après nm.notify()).
-      // Réalité mesurée par ailleurs : bubble_first_use = 45 users / 106 first_open sur 30 j → la bulle s'active bien.
-      const bubRows = ad.bubble_activation_post_onboarding || [];
-      let bubble;
-      if (!bubRows.length) bubble = '<div class="no-data">⏳ Aucun event 7j (bandeau MainActivity)</div>';
-      else {
-        let started = 0, completed = 0; const byTrigger = {};
-        bubRows.forEach(r => {
-          const c = r.count || 0; started += c;
-          if (r.completed === 'true') completed += c;
-          const t = r.trigger || '(unknown)';
-          byTrigger[t] = byTrigger[t] || { started: 0, completed: 0 };
-          byTrigger[t].started += c;
-          if (r.completed === 'true') byTrigger[t].completed += c;
-        });
-        // Aucune ligne ne porte completed=true/false → le paramètre n'est pas envoyé : on ne mesure RIEN.
-        const measurable = bubRows.some(r => r.completed === 'true' || r.completed === 'false');
-        bubble = measurable
-          ? `<div class="big">${dkPct(completed, started)}% <span>conversion (started → completed)</span></div>`
-            + `<div class="sm"><b>${completed}</b> activations sur <b>${started}</b> taps</div>`
-            + (Object.keys(byTrigger).length ? `<div class="chart-title dk-sub2">Par déclencheur</div>`
-              + Object.keys(byTrigger).map(t => `<div class="sm">• ${safeText(t)} : <b>${byTrigger[t].completed}</b>/${byTrigger[t].started} (${dkPct(byTrigger[t].completed, byTrigger[t].started)}%)</div>`).join('') : '')
-          : `<div class="big dk-unmeasured">non mesuré <span>le taux n’est pas calculable</span></div>`
-            + `<div class="sm"><b>${started}</b> déclenchements enregistrés, mais l’app n’envoie pas le paramètre <code>completed</code> (il ressort <code>(not set)</code>).</div>`
-            + `<div class="dk-warnbox">⚠ <b>Bug de tracking, pas d’échec produit.</b> <code>AnalyticsManager.kt:219-220</code> passe <code>completed</code> en <code>putBoolean</code> — un type que Firebase Analytics ignore ; et aucun call-site ne le passe à <code>true</code>. <b>Ce bloc affichait « 0 % de conversion » — c’était faux.</b> La réalité : <b>bubble_first_use = 45 users sur 106 first_open (30 j)</b> → la bulle s’active bel et bien. À corriger côté app (<code>putString</code> + logger l’activation aboutie).</div>`
-            + (Object.keys(byTrigger).length ? `<div class="chart-title dk-sub2">Déclenchements par origine</div>`
-              + Object.keys(byTrigger).map(t => `<div class="sm">• ${safeText(t)} : <b>${byTrigger[t].started}</b>${t === 'post_dictation_notif' ? ' <i>(impressions de la notif, pas des taps)</i>' : t === 'main_banner' ? ' <i>(taps)</i>' : ''}</div>`).join('') : '');
-      }
-      // 3) Drop-off par slide (ordre FIXE de l'onboarding, pas l'ordre reçu)
-      const stepRows = ad.onboarding_step_view || [];
-      let steps;
-      if (!stepRows.length) steps = '<div class="no-data">⏳ Aucun event 7j</div>';
-      else {
-        const order = ['welcome', 'language', 'three_ways', 'mega_activation', 'demo'];
-        const byStep = {}; stepRows.forEach(r => { byStep[r.step] = r; });
-        const maxUsers = stepRows.reduce((m, r) => Math.max(m, r.users || 0), 0);
-        steps = order.map(step => {
-          const users = byStep[step] ? (byStep[step].users || 0) : 0;
-          return `<div class="step"><div class="step-head"><span>${safeText(step)}</span><b>${users}</b></div>`
-            + `<div class="step-bar"><i style="width:${maxUsers > 0 ? Math.max(2, users / maxUsers * 100) : 2}%"></i></div></div>`;
-        }).join('');
-      }
-      // 4) Refus de permission
-      const permRows = ad.permission_denied || [];
-      const perms = !permRows.length ? '<div class="good-note">✅ Aucun refus de permission 7j (= bon signal)</div>'
-        : permRows.slice().sort((a2, b) => (b.users || 0) - (a2.users || 0))
-            .map(r => `<div class="sm">• <b>${safeText(r.permission || '(unknown)')}</b> : ${r.users} users (${r.count} refus)</div>`).join('');
-
-      return `<div class="badge-row">${dkBadge(totalEvents)}</div><div class="fb-grid">`
-        + `<div class="fb-card"><div class="chart-title">Choix du flow</div>${flow}</div>`
-        + `<div class="fb-card"><div class="chart-title">Conversion bandeau</div>${bubble}</div>`
-        + `<div class="fb-card"><div class="chart-title">Drop-off par slide</div>${steps}</div>`
-        + `<div class="fb-card"><div class="chart-title">Refus de permission</div>${perms}</div></div>`;
-    }
-
-    function renderDkAttribution(fb) {
-      const at = fb && fb.aggregated && fb.aggregated.attribution_v2617;
-      if (!at) return `<div class="no-data">⏳ En attente</div>`;
-      let totalEvents = 0;
-      ['install_source', 'install_content', 'oem_kill_brand'].forEach(k => (at[k] || []).forEach(r => { totalEvents += (r.count || 0); }));
-
-      const srcRows = at.install_source || [];
-      let src;
-      if (!srcRows.length) src = '<div class="no-data">⏳ Aucun event <code>install_attribution</code> 7j</div>';
-      else {
-        const total = srcRows.reduce((a, r) => a + (r.users || 0), 0);
-        src = `<div class="big">${dkNum(total)} <span>nouveaux installs trackés</span></div>`
-          + srcRows.slice().sort((a, b) => (b.users || 0) - (a.users || 0)).slice(0, 6).map(r => {
-              const s = r.source || '(unknown)';
-              const cls = s === 'dictokey-site' ? 's1' : s === '(direct)' ? 's2' : 's3';
-              return `<div class="sm"><i class="sw ${cls}"></i><b>${safeText(s)}</b> : ${r.users || 0} (${dkPct(r.users || 0, total)}%)</div>`;
-            }).join('');
-      }
-      const contRows = at.install_content || [];
-      let cont;
-      if (!contRows.length) cont = '<div class="no-data">⏳ Aucun event 7j</div>';
-      else {
-        const total = contRows.reduce((a, r) => a + (r.users || 0), 0);
-        cont = `<div class="big">${dkNum(total)} <span>installs taggés (top 8)</span></div>`
-          + contRows.slice().sort((a, b) => (b.users || 0) - (a.users || 0)).slice(0, 8)
-              .map(r => `<div class="sm">• <code>${safeText(r.content || '(none)')}</code> : <b>${r.users || 0}</b> (${dkPct(r.users || 0, total)}%)</div>`).join('');
-      }
-      const oemRows = at.oem_kill_brand || [];
-      let oem;
-      if (!oemRows.length) oem = '<div class="good-note">✅ Aucun kill OEM détecté 7j (= bon signal)</div>';
-      else {
-        const kills = oemRows.reduce((a, r) => a + (r.count || 0), 0);
-        const devices = oemRows.reduce((a, r) => a + (r.users || 0), 0);
-        oem = `<div class="big warn">${dkNum(devices)} <span>devices impactés / ${kills} kills 7j</span></div>`
-          + oemRows.slice().sort((a, b) => (b.count || 0) - (a.count || 0)).slice(0, 6)
-              .map(r => `<div class="sm">• <b>${safeText(r.brand || '(unknown)')}</b> : ${r.count || 0} kills (${r.users || 0} device${(r.users || 0) > 1 ? 's' : ''})</div>`).join('');
-      }
-      return `<div class="badge-row">${dkBadge(totalEvents)}</div><div class="fb-grid">`
-        + `<div class="fb-card"><div class="chart-title">Sources d’installation</div>${src}</div>`
-        + `<div class="fb-card"><div class="chart-title">Top boutons / pages</div>${cont}</div>`
-        + `<div class="fb-card"><div class="chart-title">Kills OEM</div>${oem}</div></div>`;
     }
 
     // === P3b5 — Rétention (mon.advanced) + Mouvements de tier (parité stricte, index.html l.3673-3784 / 3914-3969) ===
@@ -2492,16 +2276,6 @@
       if ((ACQ_META[key] || {}).outMode === 'total') return acqInt(clicks.total);
       const bb = clicks.by_btn_all || {};
       return Object.keys(bb).reduce((sum, b) => b.indexOf('out:') === 0 ? sum + acqInt(bb[b]) : sum, 0);
-    }
-    function acqTotals(acq) {
-      if (!acq) return null;
-      let visites = 0, today = 0;
-      ['se7', 'dk', 'swp', 'sv', 'lnk'].forEach(k => { const v = (acq[k] && acq[k].visit) || {}; visites += acqInt(v.total); today += acqInt(v.today); });
-      const hb = (acq.se7 && acq.se7.clicks && acq.se7.clicks.by_btn_all) || {};
-      const engagement = acqInt(hb['f:demo']) + acqInt(hb['f:chat']) + acqInt(hb['f:cta']);
-      const hubOut = Object.keys(hb).reduce((sum, k) => k.indexOf('out:') === 0 ? sum + acqInt(hb[k]) : sum, 0);
-      const sortants = hubOut + ['dk', 'swp', 'sv', 'lnk'].reduce((sum, k) => sum + acqSiteOut(acq, k), 0);
-      return { visites, today, engagement, sortants };
     }
     // Agrégats produit pour la Home. La Home est TOKEN-LESS (décision roadmap §4) : elle ne fetche JAMAIS
     // les endpoints payants — elle consomme UNIQUEMENT le cache des apps déjà ouvertes (§2.2). Cache absent
@@ -3288,6 +3062,169 @@
       await stLoad(id);   // relecture réelle : on affiche ce que la passerelle DIT, pas ce qu'on a demandé
     }
 
+    const DK_NA = 'donnée indisponible';
+    const dkValue = n => Number.isFinite(n) ? dkNum(n) : DK_NA;
+    const dkSub = title => `<div class="acq-sub dk-sub2">${safeText(title)}</div>`;
+    const dkCard = (title, body) => `<div class="fb-card"><div class="chart-title">${safeText(title)}</div>${body}</div>`;
+    const dkRow = (label, value) => `<div class="step-head"><span>${safeText(label)}</span><b>${safeText(value)}</b></div>`;
+    const dkRows = (rows, label, key = 'count') => !Array.isArray(rows) ? DK_NA
+      : rows.map(r => dkRow(label(r), dkValue(r[key]))).join('') || 'Aucun événement';
+    const dkGrid = (...cards) => `<div class="fb-grid dk-grid">${cards.join('')}</div>`;
+
+    // La ligne RESERVED_TOTAL est calculée par GA4. Additionner les canaux compterait des utilisateurs en double.
+    function dkSteps(f) {
+      const groups = new Map();
+      for (const r of f?.rows || []) {
+        const match = /^(\d+)\.\s/.exec(r.step);
+        if (!match || !r.breakdown || !Number.isFinite(r.users)) continue;
+        if (!groups.has(r.breakdown)) groups.set(r.breakdown, []);
+        groups.get(r.breakdown)[Number(match[1]) - 1] = r.users;
+      }
+      return groups;
+    }
+
+    function dkTutorial(fun, axis) {
+      const block = (key, labels) => {
+        const groups = dkSteps(fun?.funnels?.[key]);
+        groups.delete('RESERVED_TOTAL');
+        if (!groups.size) return DK_NA;
+        return dkGrid(...Array.from(groups, ([name, values]) => dkCard(name, labels.map((label, i) =>
+          dkRow(label, i && values[0] && Number.isFinite(values[i])
+            ? `${values[i]} / ${values[0]} · ${acqPct(values[i], values[0])}` : dkValue(values[i]))).join(''))));
+      };
+      return axis === 'version'
+        ? block('accueil_bulle_version', ['Chemin bulle', 'Autorisation 1', 'Autorisation 2', '1ʳᵉ dictée réussie'])
+        : dkSub('Autorisation 1') + block('tuto_p1', ['Réglage ouvert', 'Accordée'])
+          + dkSub('Autorisation 2') + block('tuto_p2', ['Guide vu', 'Réglage ouvert', 'Accordée']);
+    }
+
+    function dkActivation(fun, a) {
+      const choices = (key, options, current) => `<div class="dk-options">${options.map(([id, title]) =>
+        `<button type="button" data-dk-${key}="${id}" aria-pressed="${id === current}">${title}</button>`).join('')}</div>`;
+      const causes = event => dkRows(a?.raisons_par_evenement?.filter(r => r.evenement === event), r => r.cause);
+      return `<div class="dk-tools"><strong>Installation → 1ʳᵉ vraie dictée</strong>
+        ${choices('days', [7,14,28].map(n => [n, `${n} j`]), 28)}</div>
+        <div id="dk-first">${renderDkPremiereDictee(fun)}</div>`
+        + dkSub('Nouvel accueil · app 2.75+ · 28 j') + renderDkAccueil(fun)
+        + `<div class="dk-tools"><strong>Tuto bulle · 2.82+ · 28 j</strong>
+          ${choices('axis', [['version','Par version'],['marque','Par marque']], 'version')}</div>
+          <div id="dk-tutorial">${dkTutorial(fun, 'version')}</div>`
+        + dkSub('Essais de dictée · motifs par événement · 28 j')
+        + dkGrid(dkCard('Ratés', dkRows(a?.essais_rates_raisons, r => `${r.cause} · ${r.pays}`)),
+          dkCard('Passés', causes('onb_try_skipped')), dkCard('Quittés', causes('onb_try_left')));
+    }
+
+    async function dkRead(path) {
+      try {
+        const response = await fetch(`${DK_GATEWAY}/admin/${path}`, {
+          cache: 'no-store', headers: { Authorization: `Bearer ${getToken(getApp('dk'))}` }
+        });
+        return response.ok ? await response.json() : null;
+      } catch { return null; }
+    }
+
+    document.addEventListener('click', async event => {
+      const btn = event.target.closest('[data-dk-jump],[data-dk-days],[data-dk-axis]');
+      if (!btn) return;
+      if (btn.hasAttribute('data-dk-jump')) {
+        const devices = document.getElementById('dk-devices');
+        const toggle = devices.querySelector('.panel-toggle');
+        if (devices.dataset.open !== 'true') toggle.click();
+        toggle.focus({ preventScroll: true });
+        devices.scrollIntoView({ block: 'start' });
+        return;
+      }
+      btn.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      const fun = state.cache.get('dk')?.fun;
+      if (btn.dataset.dkAxis) {
+        document.getElementById('dk-tutorial').innerHTML = dkTutorial(fun, btn.dataset.dkAxis);
+        return;
+      }
+      const days = Number(btn.dataset.dkDays);
+      const host = document.getElementById('dk-first');
+      host.textContent = 'Chargement…';
+      const result = days === 28 ? fun : await dkRead(`funnel?days=${days}`);
+      if (btn.getAttribute('aria-pressed') === 'true') host.innerHTML = renderDkPremiereDictee(result);
+    });
+
+    function dkSubscriptions(sg, ds, bienv) {
+      const date = sg?.as_of;
+      const month = date?.slice(0, 7);
+      const candidates = ds.devicesList.filter(d => !dkIsPhantom(d) && !d.migratedTo
+        && (!Number.isFinite(Date.parse(d.createdAt)) || new Date(d.createdAt).toISOString().startsWith(month)));
+      // /devices omet actuellement migratedTo. Son absence ne prouve pas l'absence de migration.
+      let ratio = DK_NA;
+      if (date && Number.isFinite(sg.new_in_period) && candidates.every(d => 'migratedTo' in d && Number.isFinite(Date.parse(d.createdAt)))) {
+        const n = candidates.filter(d => {
+          const day = new Date(d.createdAt).toISOString().slice(0, 10);
+          return day.startsWith(month) && day <= date;
+        }).length;
+        ratio = `${sg.new_in_period} / ${n} · ${acqPct(sg.new_in_period, n)}`;
+      }
+      const fold = (id, title) => `<details class="dk-fold" id="${id}"><summary>${title}</summary><div></div></details>`;
+      return dkGrid(dkCard(`Google · mois au ${date || DK_NA}`, dkRow('Nouveaux', dkValue(sg?.new_in_period))
+          + dkRow('Résiliés', dkValue(sg?.cancelled_in_period)) + dkRow('Actifs', dkValue(sg?.active))
+          + dkSub('Actifs par pays') + (sg?.by_country ? Object.entries(sg.by_country).map(([k,v]) => dkRow(k,v)).join('') || 'Aucun' : DK_NA)),
+        dkCard('Indicateur approché', dkRow('Nouveaux abonnés / nouveaux appareils', ratio)
+          + '<p class="acq-when">Même période Google. Ce ratio ne mesure pas la conversion d’une cohorte d’essai. Il nécessite le statut de migration des appareils.</p>'))
+        + fold('dk-rtdn', 'Journal RTDN · 14 j') + fold('dk-receipts', 'Recettes Google')
+        + dkSub('Semaine de bienvenue') + (bienv?.config ? dkRenderStatuts(ds.devicesList, bienv) + renderDkBienvenue(bienv) : DK_NA);
+    }
+
+    // Lecture à la demande uniquement. Ni journal ni livre de recettes dans le cache persistant.
+    document.addEventListener('toggle', async ({ target }) => {
+      if (!target.open || !['dk-rtdn','dk-receipts'].includes(target.id)) return;
+      const journal = target.id === 'dk-rtdn';
+      const body = target.querySelector('div');
+      body.textContent = 'Chargement…';
+      const data = await dkRead(journal ? 'rtdn-log?days=14' : 'recettes');
+      if (!data?.ok) { body.textContent = DK_NA; return; }
+      if (journal) {
+        body.innerHTML = data.configured === false ? 'Notifications non configurées'
+          : dkRow('Notifications', dkValue(data.total_events)) + (data.daily || []).flatMap(day =>
+            day.events.map(e => dkRow(sttHeure(e.ts), `Type ${e.notificationType ?? '—'} · ${e.action ?? e.reason ?? '—'}`))).join('');
+      } else {
+        const google = data.ecritures?.filter(e => /google/i.test(e.source));
+        body.innerHTML = google?.map(e => dkRow(e.date || DK_NA, Number.isFinite(e.montant)
+          ? `${dkNum(e.montant)} €${e.estime ? ' · estimé' : ''}` : DK_NA)).join('') || DK_NA;
+      }
+    }, true);
+
+    function dkChannels(a, visit, click) {
+      const at = a?.attribution_v2617;
+      const totals = a?.d28;
+      const site = visit?.total != null && click?.total != null
+        ? dkRow('Clics / visites', `${click.total} / ${visit.total} · ${acqPct(click.total, visit.total)}`)
+          + Object.entries(click.by_btn_all || {}).map(([k,v]) => dkRow(k,v)).join('') : DK_NA;
+      return '<p class="acq-when">Les installations, réponses et clics mesurent des actions différentes. Ne pas les additionner.</p>'
+        + dkGrid(dkCard('Attribution install · 28 j', dkRows(at?.install_source, r => r.source, 'users')
+            + dkSub('Contenus') + dkRows(at?.install_content, r => r.content, 'users')),
+          dkCard('Comment as-tu découvert DictoKey ? · 28 j', dkRow('Question affichée', dkValue(a?.events?.acquisition_ask_shown?.count))
+            + dkRows(a?.decouverte, r => r.source)),
+          dkCard('Site · 28 j', DK_NA + dkSub('Cumul · clics vers Play') + site))
+        + dkSub('Firebase · 28 j')
+        + dkGrid(dkCard('Audience', dkRow('Actifs', dkValue(totals?.active_users)) + dkRow('Nouveaux', dkValue(totals?.new_users))
+          + dkRow('Désinstallations', dkValue(a?.events?.app_remove?.count))),
+          dkCard('Sources des sessions', dkRows(a?.acquisition_channels, r => r.channel, 'sessions')));
+    }
+
+    async function dkIncident(mon) {
+      const host = document.getElementById('dk-incident');
+      if (!host) return;
+      const engine = await dkRead('stt-engine');
+      if (!host.isConnected) return;
+      const timestamps = [engine?.last_error?.ts, ...(mon.errors?.recent || []).filter(e => e.endpoint === 'transcribe').map(e => e.ts)];
+      const now = Date.now();
+      const last = Math.max(...timestamps.map(t => Date.parse(t)).filter(t => t <= now));
+      const remaining = last + 30 * 60000 - now;
+      const cut = engine?.garde?.coupe;
+      if (!cut && !(remaining > 0)) return;
+      host.textContent = cut ? '🛑 Coupe-circuit actif · Moteurs & coûts →' : `⚠ Erreur de transcription à ${sttHeure(last)} · Moteurs & coûts →`;
+      host.hidden = false;
+      if (!cut) setTimeout(() => { host.hidden = true; }, remaining);
+    }
+
+
     function renderDkView(payload) {
       if (!payload || !payload.mon) return EmptyState('DictoKey', 'Aucune donnée reçue du gateway.');
       const { mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv } = payload;
@@ -3296,91 +3233,14 @@
       // Devices triés par lastSeen desc (comme la prod). Les filtres/la page sont conservés entre les rendus.
       dkDevState.all = ds.devicesList.slice().sort((a, b) => new Date(b.lastSeen) - new Date(a.lastSeen));
       dkApplyDeviceFilters(false);
-
-      // --- Trend bar : requêtes + utilisateurs actifs (mobile only) + churn
-      const rc = dkPctChange(mon.trend.requests.today, mon.trend.requests.yesterday);
-      const dauDaily = (mon.dau && mon.dau.daily) || [];
-      const dauToday = dauDaily.length > 0 ? ((dauDaily[0].by_platform && dauDaily[0].by_platform.mobile) || 0) : 0;
-      const dauYesterday = dauDaily.length > 1 ? ((dauDaily[1].by_platform && dauDaily[1].by_platform.mobile) || 0) : 0;
-      const dc = dkPctChange(dauToday, dauYesterday);
-      const sg = mon.subscriptions_google;
-      // v2.56.0 — barre de tendance retirée (doublons des tuiles ; churn → « Abonnements & offres »).
-
-      // --- KPI hero « Appareils réels actifs » : Play Console prioritaire, sinon fallback cumul KV.
-      // v1.10.0 : quand la source est Play, le breakdown pro/premium/free n'est PLUS affiché ici — retrancher
-      // des cumuls KV d'un stock Play est mathématiquement fallacieux. Le breakdown reste dans « Appareils » (P3b2).
-      const psActive = (play && play.aggregated && play.aggregated.active_devices_net) || null;
-      let heroVal, heroSub;
-      if (psActive && psActive > 0) {
-        heroVal = psActive;
-        const snapAge = dkDaysSinceUtc(play.aggregated.last_data_date);
-        heroSub = play.aggregated.last_data_date
-          ? `snapshot Google au ${dkPlayDate(play.aggregated.last_data_date)}${snapAge !== null ? ` (J-${snapAge})` : ''}`
-          : 'snapshot Google';
-      } else {
-        heroVal = ds.devicesList.length - ds.phantomCount;
-        const parts = [];
-        if (ds.tierCounts.pro > 0) parts.push(`${ds.tierCounts.pro} pro`);
-        if (ds.totalPremium > 0) parts.push(`💎 ${ds.totalPremium}`);
-        const realFree = ds.effectiveFree - ds.phantomCount;
-        if (realFree > 0) parts.push(`${realFree} free`);
-        heroSub = parts.join(' · ') + (ds.phantomCount > 0 ? ` (+${ds.phantomCount} fant${ds.phantomCount > 1 ? 'ômes' : 'ôme'})` : '') + ' · cumul KV';
-      }
-      const heroTile = `<article class="kpi-tile"><div class="kpi-label">Appareils réels actifs</div><div class="kpi-value">${safeText(heroVal)}</div><div class="kpi-note">${safeText(heroSub)}</div><div class="kpi-note">⚡ +${ds.newDevicesToday} aujourd’hui (KV live)</div></article>`;
-
-      let dauSub = '';
-      if (dauDaily.length > 0) {
-        let sum = 0, max = 0;
-        dauDaily.forEach(d => { const c = (d.by_platform && d.by_platform.mobile) || 0; sum += c; if (c > max) max = c; });
-        dauSub = `moy. ${Math.round(sum / dauDaily.length)} / pic ${max}`;
-      }
-      const today = (stats.stats && stats.stats.today) || {};
-      const ecm = (stats.stats && stats.stats.estimated_cost_month) || {};
-      // v2.56.0 — « l'essentiel » en 4 tuiles d'un seul style (maquette v0.3). Les appareils réels actifs
-      // (ex-tuile héros) passent en note des actifs ; « hier N » plutôt qu'un % contre une veille complète.
-      const fmtJM = iso => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso)) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '?';
-      const kpis = `<div class="kpi-grid">`
-        + KpiTile('Abonnés Google', (sg && sg.ok) ? dkNum(sg.active) : '—', (sg && sg.ok) ? `rapport financier Google au ${fmtJM(sg.as_of)} · seuls vrais payants` : 'rapport Google indisponible')
-        + KpiTile('Actifs aujourd’hui', dauToday, `hier ${dauYesterday}${dauSub ? ` · ${dauSub}` : ''} · ${heroVal} appareils actifs — ${heroSub}`)
-        + KpiTile('Dictées aujourd’hui', today.transcriptions || 0, `+${today.rewrites || 0} réécr. +${today.corrections || 0} corr. +${today.translations || 0} trad.`)
-        + (() => { const cm = dkCoutMois(payload); return KpiTile('Coût du mois', dollarsFr(cm.total), `dictées ${dollarsFr(cm.dictees)}${cm.repli ? ' (ancienne estimation : coût par moteur indisponible)' : ' (coût réel par moteur)'} · LLM ${dollarsFr(cm.llm)} · traduction ${dollarsFr(cm.trad)}`); })()
-        + `</div>`;
-
-      void heroTile;   // v2.56.0 : conservée pour mémoire du calcul ; affichée désormais en note des actifs
-      // --- Bandeau « Premium runtime non-syncé KV » : pattern NORMAL app < v2.61.4, PAS un incident.
-      // /admin/set-tier INTERDIT (créerait un Premium gratuit à vie en cas de résiliation).
-      const nowMs = Date.now(), sevenDaysMs = 7 * 86400 * 1000;
-      const activeSilent = ds.devicesList.filter(d => {
-        if (d.effectiveTier !== 'premium') return false;
-        if ((d.tier || 'free').toLowerCase() !== 'free') return false;
-        const req30d = parseInt(d.reqCount30d || d.requests30d || 0, 10) || 0;
-        const lastSeenMs = d.lastSeen ? new Date(d.lastSeen).getTime() : 0;
-        return req30d > 0 || (lastSeenMs ? (nowMs - lastSeenMs) : Infinity) < sevenDaysMs;   // exclut les artefacts
-      });
-      const silent = activeSilent.length ? `<div class="alert-list">${Alert('attention', `${activeSilent.length} Premium runtime non-syncé KV`,
-        `${activeSilent.map(d => `${(d.deviceId || '').slice(0, 8).toUpperCase()}${d.country ? ' ' + d.country : ''}${(parseInt(d.reqCount30d || d.requests30d || 0, 10) || 0) > 0 ? ` (${parseInt(d.reqCount30d || d.requests30d || 0, 10)} req/30j)` : ''}`).join(' · ')} — pattern normal pour app < v2.61.4 (Premium fonctionnel via header X-Premium), auto-corrigé au prochain auto-update. Pas un incident.`)}</div>` : '';
-
-      // --- Funnel site : le taux global retranche la baseline (tracking clics démarré après le compteur visites) ;
-      // le taux « auj. » ne l'applique PAS → les deux ne sont pas comparables (piège hérité du prod).
-      const sv = visit.total || 0, svToday = visit.today || 0, sc = click.total || 0, scToday = click.today || 0;
-      const trackedVisits = Math.max(0, sv - TRACKING_BASELINE_VISITS);
-      const rate = trackedVisits > 0 ? ((sc / trackedVisits) * 100).toFixed(1) : '0.0';
-      const rateToday = svToday > 0 ? ((scToday / svToday) * 100).toFixed(1) : '0.0';
-      const btn = click.by_btn || {};
-      const btnParts = [];
-      ['hero', 'pricing', 'nav', 'cta', 'sticky'].forEach(k => { if (btn[k]) btnParts.push(`${k} ${btn[k]}`); });
-      const siteFunnel = `<div class="kpi-grid">`
-        + KpiTile('Visites site', sv.toLocaleString('fr-FR'), `auj. +${svToday}`)
-        + KpiTile('Clics Play Store', sc.toLocaleString('fr-FR'), btnParts.length ? btnParts.join(' · ') : `auj. +${scToday}`)
-        + KpiTile('Taux clic site → Play', `${rate.replace('.', ',')} %`, `sur les visites depuis le début du suivi des clics (14/04) · auj. ${rateToday.replace('.', ',')} %`)
-        + `</div>`;
-
+      const sg = mon.subscriptions_google?.ok ? mon.subscriptions_google : null;
       // --- Play Store
       const a = play && play.aggregated;
-      const num0 = v => typeof v === 'number' ? v.toLocaleString('fr-FR') : (v || '—');
+      const rating = a?.rating_avg > 0 ? a.rating_avg.toFixed(2).replace('.', ',') : DK_NA;
+      const reviews = a?.rating_count != null ? `${a.rating_count} avis` : `Avis · ${DK_NA}`;
       let psHtml;
       if (a) {
-        const num = v => typeof v === 'number' ? v.toLocaleString('fr-FR') : (v || '—');
+        const num = dkValue;
         const pubDate = a.publication_date ? new Date(a.publication_date + 'T00:00:00Z').toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'publication';
         const snapAge = dkDaysSinceUtc(a.last_data_date);
         const snapLabel = a.last_data_date ? `snapshot au ${dkPlayDate(a.last_data_date)}${snapAge !== null ? ` (J-${snapAge})` : ''}` : 'snapshot Google';
@@ -3390,17 +3250,17 @@
           ? `<div class="alert-list dk-stale">${Alert('attention', 'Données Play Console figées', `au ${dkPlayDate(a.last_data_date)} (J-${snapAge}). Google n’a pas encore publié de CSV plus récent. Les KPI ci-dessous reflètent ce snapshot, pas l’état actuel.`)}</div>` : '';
         psHtml = stale
           + `<div class="acq-sub">🎯 Adoption globale (depuis publication)</div><div class="kpi-grid">`
-          + KpiTile('📥 Installations totales', num(a.installs_cumulative || '—'), `depuis ${pubDate}`)
-          + KpiTile('📱 Appareils actifs', num(a.active_devices_net || '—'), snapLabel)
-          + KpiTile('🚪 Pertes', num(a.lost_total != null ? a.lost_total : '—'), a.installs_cumulative > 0 ? `= ${lostPct}% des installs` : '= installs − actifs')
+          + KpiTile('📥 Installations totales', num(a.installs_cumulative), `depuis ${pubDate}`)
+          + KpiTile('📱 Appareils actifs', num(a.active_devices_net), snapLabel)
+          + KpiTile('🚪 Pertes', num(a.lost_total), a.lost_total != null && a.installs_cumulative > 0 ? `= ${lostPct}% des installs` : '= installs − actifs')
           + `</div><div class="acq-sub dk-sub2">📈 Activité — fenêtre 28 jours</div><div class="kpi-grid">`
-          + KpiTile('👁 Visiteurs fiche', num(a.store_visitors_28d || '—'), winLabel)
-          + KpiTile('⬇ Installs', num(a.installs_28d || '—'), winLabel)
-          + KpiTile('🎯 Conversion fiche', `${(a.conversion_rate_28d || 0).toFixed(1)} %`, winLabel)
-          + KpiTile('⭐ Note moyenne', (a.rating_avg || 0).toFixed(2), a.rating_count != null ? `${a.rating_count} avis` : 'note globale (toutes périodes)')
+          + KpiTile('👁 Visiteurs fiche', num(a.store_visitors_28d), winLabel)
+          + KpiTile('⬇ Installs', num(a.installs_28d), winLabel)
+          + KpiTile('🎯 Conversion fiche', a.conversion_rate_28d != null ? `${a.conversion_rate_28d.toFixed(1)} %` : DK_NA, winLabel)
+          + KpiTile('⭐ Note moyenne', rating, reviews)
           + `</div>`;
       } else {
-        psHtml = `<div class="kpi-grid">` + ['📥 Installations totales', '📱 Appareils actifs', '🚪 Pertes', '👁 Visiteurs fiche', '⬇ Installs', '🎯 Conversion fiche', '⭐ Note moyenne'].map(l => KpiTile(l, '⏳', 'En attente activation')).join('') + `</div>`;
+        psHtml = DK_NA;
       }
 
       // --- Infra : erreurs (conditionnel) + coûts
@@ -3408,52 +3268,66 @@
         ? `<div class="acq-sub">Erreurs récentes</div><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Endpoint</th><th>Message</th></tr></thead><tbody>`
           + (mon.errors.recent || []).map(e => `<tr><td>${safeText(dkFmtDateTime(e.date || e.timestamp || e.ts))}</td><td>${safeText(e.endpoint || '—')}</td><td>${safeText(e.message || e.error || (e.status ? 'HTTP ' + e.status : '—'))}</td></tr>`).join('')
           + `</tbody></table></div><div class="acq-sub dk-sub2">Coûts estimés ce mois</div>` : `<div class="acq-sub">Coûts estimés ce mois</div>`;
-      const parseCost = v => parseFloat(String(v || '0').replace('$', '')) || 0;
-      void parseCost;
-      const cmI = dkCoutMois(payload);   // v2.59.0 : même calcul que la tuile (dictées au coût réel par moteur)
-      const costs = [{ label: cmI.repli ? 'Dictées (ancienne estimation)' : 'Dictées (coût réel par moteur)', value: cmI.dictees }, { label: 'LLM (réécriture, correction)', value: cmI.llm }, { label: 'Traduction (Azure)', value: cmI.trad }];
-      const maxCost = Math.max(...costs.map(c => c.value), 0.001);
-      const costBars = `<div class="cost-list">` + costs.map((c, i) => `<div class="cost-row"><span class="cost-label">${safeText(c.label)}</span><div class="cost-bar-bg"><i class="c${i}" style="width:${Math.max((c.value / maxCost) * 100, 2)}%"></i></div><span class="cost-amount">${dollarsFr(c.value)}</span></div>`).join('')
-        + `</div><div class="cost-total">Total ce mois : ${dollarsFr(cmI.total)}</div>`;
+      const cm = dkCoutMois(payload);
+      const cost = stats?.stats?.estimated_cost_month
+        ? KpiTile('Coût du mois', dollarsFr(cm.total), `Dictées ${dollarsFr(cm.dictees)} (${cm.repli ? 'estimation' : 'par moteur'}) · LLM ${dollarsFr(cm.llm)} · traduction ${dollarsFr(cm.trad)}`)
+        : DK_NA;
 
-      // --- Jauges de latence par endpoint (statut = couleur + mot, jamais la couleur seule)
-      const latSummary = (mon.latency && mon.latency.summary) || {};
+      const latSummary = mon.latency?.summary || {};
       const latEps = Object.keys(latSummary);
       const gauges = latEps.length === 0
         ? '<div class="no-data">Pas encore de données latence</div>'
         : `<div class="gauge-grid">` + latEps.map(ep => {
-            const d = latSummary[ep], p50 = d.p50 || 0, p95 = d.p95 || 0;
-            const cls = p50 < 1000 ? 'g-good' : p50 < 3000 ? 'g-warn' : 'g-crit';
-            const word = p50 < 1000 ? 'Rapide' : p50 < 3000 ? 'Moyen' : 'Lent';
+            const d = latSummary[ep], avg = d.avg, p95 = d.p95;
+            if (![avg, p95, d.max].every(Number.isFinite)) return dkCard(DK_EP_LABELS[ep] || ep, DK_NA);
+            const cls = avg < 1000 ? 'g-good' : avg < 3000 ? 'g-warn' : 'g-crit';
+            const word = avg < 1000 ? 'Rapide' : avg < 3000 ? 'Moyen' : 'Lent';
             return `<article class="gauge ${cls}"><div class="gauge-head"><span class="gauge-label">${safeText(DK_EP_LABELS[ep] || ep)}</span><span class="gauge-state">${word}</span></div>`
-              + `<div class="gauge-value">${(p50 / 1000).toFixed(2)}s</div>`
-              + `<div class="gauge-bar"><i style="width:${Math.min((p50 / 5000) * 100, 100)}%"></i></div>`
-              + `<div class="gauge-sub">P95 ${(p95 / 1000).toFixed(2)}s · avg ${((d.avg || 0) / 1000).toFixed(2)}s · max ${((d.max || 0) / 1000).toFixed(2)}s</div></article>`;
+              + `<div class="gauge-value">${(avg / 1000).toFixed(2)}s</div>`
+              + `<div class="gauge-bar"><i style="width:${Math.min((avg / 5000) * 100, 100)}%"></i></div>`
+              + `<div class="gauge-sub">P95 ${(p95 / 1000).toFixed(2)}s · max ${((d.max || 0) / 1000).toFixed(2)}s</div></article>`;
           }).join('') + `</div>`;
-      const perf = gauges + `<div class="chart-title dk-sub2">Latence P50 quotidienne</div><div class="chart-box"><canvas id="dk-chart-latency"></canvas></div>`;
-      const activity = `<div class="chart-title">Utilisateurs actifs quotidiens</div><div class="chart-box"><canvas id="dk-chart-dau"></canvas></div>`
-        + `<div class="chart-title dk-sub2">Activité quotidienne</div><div class="chart-box"><canvas id="dk-chart-activity"></canvas></div>`;
-      const donuts = `<div class="donut-grid"><div><div class="chart-title">Langues dictées</div><div class="chart-box donut"><canvas id="dk-chart-lang"></canvas></div></div>`
-        + `<div><div class="chart-title">Top pays actifs</div><div class="chart-box donut"><canvas id="dk-chart-country"></canvas></div></div></div>`;
+      const perf = gauges + `<div class="chart-title dk-sub2">Latence moyenne quotidienne</div><div class="chart-box"><canvas id="dk-chart-latency"></canvas></div>`;
+      const activity = `<div class="chart-title">Appareils mobiles actifs · UTC</div><div class="chart-box"><canvas id="dk-chart-dau"></canvas></div>`
+        + `<div class="chart-title dk-sub2">Requêtes mobiles quotidiennes · UTC</div><div class="chart-box"><canvas id="dk-chart-activity"></canvas></div>`;
+      const [installs, first] = dkSteps(fun?.funnels?.premiere_dictee).get('RESERVED_TOTAL') || [];
+      const measured = installs > 0 && first != null;
+      const essential = `<section class="section"><div class="section-head"><h2>L’essentiel</h2>
+          <button type="button" class="button" data-dk-jump>📱 Appareils</button></div><div class="kpi-grid dk-essential">`
+        + KpiTile('Activation · 28 j', measured ? acqPct(first, installs) : DK_NA, measured ? `${first} / ${installs} · 1ʳᵉ dictée` : '1ʳᵉ dictée')
+        + KpiTile('Nouveaux abonnés du mois', dkValue(sg?.new_in_period),
+          `${dkValue(sg?.cancelled_in_period)} résiliés · ${dkValue(sg?.active)} actifs · Google au ${sg?.as_of || DK_NA}`)
+        + KpiTile('Installations · 28 j', dkValue(a?.installs_28d), `Google Play au ${a?.window_last_date || a?.last_data_date || DK_NA}`)
+        + `<article class="kpi-tile dk-future"><strong>Fiabilité de la bulle</strong><div class="kpi-note">À partir de la 2.83.0</div></article>`
+        + KpiTile('Note Play', rating, reviews)
+        + `</div><button type="button" id="dk-incident" data-route="st" hidden></button></section>`;
 
-      // v2.56.0 — 17 panneaux → 9 (maquette v0.3 validée). Aucun contenu supprimé : tout est regroupé ;
-      // les expériences terminées (refonte v2.61, attribution v2.61.7) vont dans « Archives des expériences ».
-      // Les ids `dk-*` qui portent un comportement (dk-devices) sont gardés ; les autres sont neufs (`dk2-*`).
-      const nBienv = ds.devicesList.filter(d => dkBienvenueJour(d, bienv) > 0).length;
-      const playMeta = a ? `${num0(a.installs_cumulative)} installs · note ${(a.rating_avg || 0).toFixed(2).replace('.', ',')} · au ${dkPlayDate(a.last_data_date)}` : 'en attente des données Google';
-      const realCount = ds.devicesList.length - ds.phantomCount;
-      return sttLien() + silent
-        + `<section class="section">${kpis}</section>`
-        + `<section class="section">${Panel('dk2-activation', '🎯 Activation', renderDkPremiereDictee(fun) + `<div class="acq-sub dk-sub2">Nouvel accueil (app 2.75+) : étape par étape</div>` + renderDkAccueil(fun), true, '28 j · installation → 1ʳᵉ vraie dictée')}</section>`
-        + `<section class="section">${Panel('dk2-usage', '📈 Usage', activity + `<div class="acq-sub dk-sub2">Bulle ou clavier ?</div>` + renderDkSourceSplit(src) + ((fb && fb.aggregated && fb.aggregated.usage_fonctions) ? `<div class="acq-sub dk-sub2">Fonctions utilisées</div>` + renderDkUsage(fb) : `<p class="acq-when">Fonctions utilisées : en attente — dimension GA4 « feature » à déclarer (Administration › Définitions personnalisées).</p>`), true, '7 j · actifs, dictées, bulle ou clavier')}</section>`
-        + `<section class="section">${Panel('dk2-offres', '💳 Abonnements & offres', dkRenderStatuts(ds.devicesList, bienv) + `<div class="acq-sub dk-sub2">Semaine de bienvenue</div>` + renderDkBienvenue(bienv) + `<div class="acq-sub dk-sub2">Mouvements d’offre</div>` + renderDkChurn(mon.churn, fb), false, `${(sg && sg.ok) ? `${dkNum(sg.active)} abonnés Google · ` : ''}${nBienv} en semaine de bienvenue`)}</section>`
-        + `<section class="section">${Panel('dk2-depart', '🚪 Pourquoi ils partent', renderDkDepart(fb, fb28), true, '7 j · 28 j · questions de l’app 2.79 / 2.80')}</section>`
-        + `<section class="section">${Panel('dk2-retention', '🔄 Rétention', renderDkAdvanced(mon.advanced), false, 'J1 · J7 · J30')}</section>`
-        + `<section class="section">${Panel('dk2-play', '📥 Play Store', psHtml, false, playMeta)}</section>`
-        + `<section class="section">${Panel('dk2-site', '🌐 Site & acquisition', siteFunnel + `<div class="acq-sub dk-sub2">Activation et sources (Firebase, J-1)</div>` + renderDkFirebase(fb), false, `clic vers Play ${rate.replace('.', ',')} %`)}</section>`
-        + `<section class="section">${Panel('dk2-infra', '🛠 Infra : erreurs, latence & coûts', errHtml + costBars + `<div class="acq-sub dk-sub2">Performance API</div>` + perf + `<div class="acq-sub dk-sub2">Langues et pays</div>` + donuts, false, `coût du mois ${dollarsFr(dkCoutMois(payload).total)}`)}</section>`
-        + `<section class="section">${Panel('dk-devices', '📱 Appareils', dkRenderDevicesSection(ds), false, `${realCount} · recherche, détail par appareil`)}</section>`
-        + `<section class="section">${Panel('dk2-archives', '🗄 Archives des expériences', renderDkAdoption(fb) + `<div class="acq-sub dk-sub2">Attribution install & signaux (v2.61.7)</div>` + renderDkAttribution(fb), false, 'refonte v2.61 · attribution v2.61.7')}</section>`;
+      const ga = fb?.aggregated;
+      const motors = payload.cout?.apps?.dk?.jours?.[payload.cout.aujourdhui];
+      const counts = Object.values(motors || {}).map(m => m.n);
+      const usage = dkGrid(dkCard('Dictées mobiles aujourd’hui · Paris',
+          dkValue(counts.length && counts.every(Number.isFinite) ? counts.reduce((x,y) => x+y) : null)),
+          dkCard('Pays actifs · GA4 · 7 j', dkRows(ga?.top_countries, r => r.country, 'active_users')))
+        + dkSub('Bulle ou clavier ?') + renderDkSourceSplit(src)
+        + dkSub('Fonctions utilisées') + renderDkUsage(fb)
+        + dkSub('Activité mobile · 7 j') + activity
+        + `<details class="dk-fold"><summary>Rétention et adoption</summary>${renderDkAdvanced(mon.advanced)}</details>`;
+      const infra = sttLien() + errHtml + cost + dkSub('Latence moyenne') + perf
+        + dkSub('Arrêts par le constructeur · 7 j') + dkRows(ga?.attribution_v2617?.oem_kill_brand, r => r.brand)
+        + dkSub('Langues dictées') + `<div class="chart-box donut"><canvas id="dk-chart-lang"></canvas></div>`;
+      const panel = (...args) => `<section class="section">${Panel(...args)}</section>`;
+      return essential
+        + panel('dk2-activation', '🎯 Activation', dkActivation(fun, fb28?.aggregated), true, 'Installation → 1ʳᵉ vraie dictée')
+        + panel('dk2-offres', '💳 Abonnements', dkSubscriptions(sg, ds, bienv)
+          + (mon.churn ? `<details class="dk-fold"><summary>Mouvements d’offre · 7 j</summary>${renderDkChurn(mon.churn, fb)}</details>` : ''), true, 'Google · semaine de bienvenue')
+        + panel('dk2-canaux', '📣 Canaux', dkChannels(fb28?.aggregated, visit, click), true, 'Attribution, réponses et site')
+        + panel('dk-devices', '📱 Appareils', dkRenderStatuts(ds.devicesList, bienv, true)
+          + `<div id="dk-list">${dkRenderDevicesSection(ds)}</div>`, true, `${ds.devicesList.length - ds.phantomCount} · recherche et détail`)
+        + panel('dk2-fiabilite', '🫧 Fiabilité de la bulle', 'À partir de la 2.83.0', false, 'À partir de la 2.83.0')
+        + panel('dk2-usage', '📈 Usage', usage, false, 'Mobile · activité et fonctions')
+        + panel('dk2-depart', '🚪 Pourquoi ils partent', renderDkDepart(fb, fb28), false, '7 j · 28 j')
+        + panel('dk2-play', '📥 Play Store', psHtml, false, 'Adoption et fiche')
+        + panel('dk2-infra', '🛠 Infra', infra, false, 'Coût, latence et arrêts OEM');
     }
 
     // === P3b2 — Section « Appareils enregistrés » (summary + filtres + recherche + tableau paginé) ===
@@ -3542,7 +3416,7 @@
 
     // Re-rend UNIQUEMENT le panneau Appareils (filtres/recherche/pagination = zéro requête réseau).
     function dkRefreshDevicesPanel(keepFocus) {
-      const host = document.getElementById('dk-devices-content');
+      const host = document.getElementById('dk-list');
       if (!host) return;
       const cached = state.cache.get('dk');
       if (!cached || !cached.dev) return;
@@ -4302,7 +4176,7 @@
       // était un doublon strict, au même endroit à l'écran — il ne disait rien de plus.
       if (app.key === 'st' && !err) state.loadedAt.set('st', new Date());   // v2.58.1 : chaque affichage = lecture en direct
       document.getElementById('view-root').innerHTML = `<div class="page-head"><div><h1>${safeText(app.name)} <span class="view-badge">${VERSION}</span></h1><p>${safeText(app.subtitle)}</p></div></div>${FreshBar(app)}${content}`;
-      if (app.key === 'dk' && !err && getToken(app)) dkMountCharts(data);   // après innerHTML : les canvas doivent exister
+      if (app.key === 'dk' && !err && getToken(app)) { dkMountCharts(data); if (data?.mon) dkIncident(data.mon); }   // après innerHTML : les canvas doivent exister
     }
     // Le prod a un `loadingOverlay` ; sans équivalent, la vue DictoKey (5 sources, jusqu'à ~20 s quand le
     // worker Cloudflare est à froid) laisse un écran BLANC muet — on croit que c'est cassé. Mesuré : 22 s.
