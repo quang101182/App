@@ -1,4 +1,5 @@
 """Banc local. Placer les sources de la maquette à côté d'App dans dictokey/."""
+from datetime import datetime, timedelta
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
@@ -15,6 +16,9 @@ HTML = (ROOT / 'v2.html').read_text('utf8')
 URL = 'https://simulation.invalid/v2.html'
 APIS = ['https://api-gateway'+suffix+'.quang101182.workers.dev/admin/stt-engine'+query
         for suffix, query in [('-dictokey',''), ('-dictokey-pc',''), ('-pro','?app=swp'), ('','?app=jarvis')]]
+COUTS = [url.split('stt-engine')[0]+'stt-cout' for url in APIS]
+NOMS = ['Android','PC','Pro','Principale']
+MAQUETTE = REF.parent/'sante2/sante2-couts.html'
 DK = APIS[0].removesuffix('stt-engine')
 AZ, MON, OEM = EXTRA = [DK+path for path in ('azure-etat','monitoring?period=7d&advanced=1','firebase-stats?period=7d')]
 NOM = 'dictokey-stt-bench'
@@ -82,7 +86,7 @@ class Banc:
             if req.url == URL and req.is_navigation_request():
                 return r.fulfill(body=html, content_type='text/html; charset=utf-8')
             self.calls.append((req.method, req.url))
-            if req.url.split('&reprendre')[0].split('?reprendre')[0] not in APIS+EXTRA+[POST] or not req.headers.get('authorization'):
+            if req.url.split('&reprendre')[0].split('?reprendre')[0] not in APIS+EXTRA+COUTS+[POST] or not req.headers.get('authorization'):
                 self.errors.append('requête inattendue ou sans autorisation')
                 return r.abort()
             self.pending.append(r)
@@ -102,11 +106,11 @@ class Banc:
         routes, self.pending = self.pending, []
         return routes
 
-    def batch(self, lot, first=False, extra=EMPTY):
+    def batch(self, lot, first=False, extra=EMPTY, couts=None, instant=NOW):
         if not first:
             self.loc('#relire').click()
-        routes = self.wait(7)
-        assert sorted((r.request.method,r.request.url) for r in routes) == sorted(('GET',u) for u in APIS+EXTRA)
+        routes = self.wait(11)
+        assert sorted((r.request.method,r.request.url) for r in routes) == sorted(('GET',u) for u in APIS+EXTRA+COUTS)
         for i in sorted(range(4), key=lambda i: lot[i].get('lu') if 'data' in lot[i] else NOW):
             r = next(r for r in routes if r.request.url == APIS[i])
             self.p.clock.set_system_time(lot[i]['lu'] if 'data' in lot[i] else NOW)
@@ -131,6 +135,16 @@ class Banc:
             self.p.clock.fast_forward(60000)
         else:
             self.p.clock.set_system_time(NOW)
+        for i,(nom,url) in enumerate(zip(NOMS,COUTS)):
+            r = next(r for r in routes if r.request.url == url)
+            at=datetime.fromisoformat(instant)+timedelta(minutes=i if couts else 0)
+            self.p.clock.set_system_time(at)
+            data = couts and couts[nom]
+            if data is None:
+                r.abort()
+            else:
+                r.fulfill(json=data,headers=CORS)
+            expect(self.loc('#info p').nth(8+i)).not_to_contain_text('Lecture en cours')
         expect(self.loc('#relire')).to_be_enabled()
         assert not self.errors and not self.pending, self.errors
 
@@ -235,7 +249,7 @@ def sources(browser,size,lot):
     b=Banc(browser,size,HTML)
     loc,p=b.loc,b.p
     b.batch(lot,True)
-    assert 'v2-1.1.1' in loc('#lecture').inner_text()
+    assert 'v2-1.2.0' in loc('#lecture').inner_text()
     assert not loc('#diagnostic[open]').count()
     for sel in ['#info','#azure','#diagnostic']:
         loc(sel+' summary').click()
@@ -331,6 +345,147 @@ def sources(browser,size,lot):
     print(size['width'],'sources OK · vide, 404, champ absent, réseau, 503, données, 20/21, confirmation, POST et relecture')
 
 
+def navigation(loc):
+    assert not loc('#scenario, #st a[href="monitoring-v2.html#st"]').count()
+    for menu in ('aside','dialog'):
+        link = loc(menu+' nav a[href="monitoring-v2.html#st"]')
+        assert link.count()==1 and 'coûts (ancien écran)' in link.text_content()
+        assert not link.get_attribute('aria-current')
+
+
+def capture(page):
+    page.evaluate('document.fonts.ready')
+    page.evaluate('window.scrollTo(0,0)')
+    box = page.locator('#couts').bounding_box()
+    return Image.open(BytesIO(page.screenshot(clip=box,full_page=True,
+        style='#dock{visibility:hidden!important}'))).convert('RGB')
+
+
+def couts(browser,w,h,shots):
+    size=dict(width=w,height=h)
+    ref=browser.new_page(viewport=size,offline=True)
+    ref.goto(MAQUETTE.as_uri())
+    b=Banc(browser,size,HTML)
+    loc,p=b.loc,b.p
+    lot=[{} for _ in NOMS]
+    engine=dict(data=dict(ok=True,engine='mai2',sante=dict(groupes=[])),lu=NOW)
+    lot[0]=engine
+
+    def compare():
+        # Tous les montants, fractions, bases et projections, volets compris.
+        def cells(page):
+            return page.locator('#couts .reperes, #couts .app, #couts .groupe').all_inner_texts()
+        actual, expected=cells(p),cells(ref)
+        assert len(actual)==len(expected)==9
+        for a,e in zip(actual,expected):
+            # Accords corrigés par rapport à la maquette.
+            e=re.sub(r'\b1/(\d+) j rapprochables',r'1/\1 j rapprochable',e)
+            e=re.sub(r'\b1 sur (\d+) chiffrées',r'1 sur \1 chiffrée',e)
+            assert a==e,(a,e)
+
+    def opened(page,value=True):
+        page.eval_on_selector_all('#couts details','(ds,v)=>ds.forEach(d=>d.open=v)',value)
+
+    for k in 'abcde':
+        ref.locator('#scenario').select_option(k)
+        data,instant=ref.evaluate('[sources,MAINTENANT]')
+        b.batch(lot,k=='a',couts=data,instant=instant)
+        navigation(loc)
+        assert '1 passerelle lue sur 4' in loc('#info summary').inner_text()
+        assert 'v2-1.2.0' in loc('#lecture').inner_text()
+        geometry(p)
+        if w!=884 and k in 'ab':
+            shots[w,k]=[capture(x) for x in (ref,p)]
+        for page in (ref,p):
+            opened(page)
+        geometry(p)
+        compare()
+        if k=='a':
+            for i,nom in enumerate(NOMS):
+                assert f'Coûts {nom} · réponse du 21/01 à 12:0{i} Paris' in loc('#info').text_content()
+            assert 'Barèmes lus le 21/01 à 12:00 sur Android' in loc('#baremes').inner_text()
+            selectors=['#cout-dk .duoc > div:last-child','#cout-dk .mensuel','#cout-prod .mensuel','#cumul','#projection']
+            def values():
+                return [loc(sel+' b').inner_text() for sel in selectors]
+            old=values()
+            data['Android']['apps']['dk']['details']['2027-01-20']['u']+=7
+            b.batch([engine]*4,couts=data,instant=instant)
+            assert '4 passerelles lues sur 4' in loc('#info summary').inner_text()
+            new=values()
+            print(w,'mutation',old,new)
+            assert new==['7,04 $','7,83 $','9,88 $','11,88 $','≈ 38,43 $'] and all(a!=e for a,e in zip(old,new))
+            # Une seconde contribution PC, distincte du flux servi par la passerelle PC.
+            pc=data['Android']['apps']['dkpc']
+            date='2027-01-21'
+            pc['jours'][date]=dict(mai2=dict(u=2,n=1,s=10))
+            pc['details'][date]=dict(producteur='dkpc',u=2,couverture=dict(
+                depuis=date,etat='complete',chiffres=1,facturables=1,sans_prix=0))
+            b.batch(lot,couts=data,instant=instant)
+            assert loc('#cout-dkpc .mensuel b').inner_text()=='3,00 $'
+            assert loc('#cumul b').inner_text()=='13,88 $'
+            assert 'passerelle Android : non couvert' in loc('#cout-dkpc .mensuel').inner_text()
+            geometry(p)
+            data['Android']=None
+            data['PC']['tarifs']['mai2']['usdHeure']=1.23
+            b.batch(lot,couts=data,instant=instant)
+            assert '21/01 à 12:01 sur PC en USD. MAI · 1,23/h' in loc('#baremes').inner_text()
+            assert '$' not in loc('#cout-dk').inner_text()
+            b.batch(lot)
+            assert 'Barèmes indisponibles' in loc('#baremes').inner_text()
+            assert '$' not in loc('#couts').inner_text()
+        if k=='b':
+            assert not re.search(r'\bcomplet\b',loc('#couts').inner_text())
+        if k=='c':
+            assert '2 écritures manquantes' in loc('#couts').inner_text()
+        if k=='d':
+            for sel in ['#cout-swp','#cout-prod','#couts .reperes']:
+                assert 'indisponible' in loc(sel).inner_text() and '$' not in loc(sel).inner_text()
+            assert '$' in loc('#cout-dk summary').inner_text()
+        if k in 'bc':
+            selector,wrong=('#cout-soustitrage .duoc > div:first-child .montant','0 $') if k=='b' else (
+                '#cout-dk .duoc > div:last-child .montant span','complet')
+            node=loc(selector)
+            old=node.inner_html()
+            node.evaluate('(e,t)=>e.textContent=t',wrong)
+            try:
+                compare()
+            except AssertionError:
+                print(w,'ROUGE',k,wrong)
+            else:
+                raise AssertionError('sabotage ignoré')
+            finally:
+                node.evaluate('(e,t)=>e.innerHTML=t',old)
+            compare()
+            print(w,'restauré',k)
+        for page in (ref,p):
+            opened(page,False)
+        print(w,'coûts',k,'OK')
+    b.close()
+    ref.close()
+    print(w,'coûts · débordements 0, erreurs JS 0, hors passerelles 0')
+
+
+def planche_couts(shots):
+    largeur=sum(2*(shots[w,'a'][0].width+10) for w in (412,1400))
+    hauteurs=[max(img.height for w in (412,1400) for img in shots[w,k])+40 for k in 'ab']
+    out=Image.new('RGB',(largeur,sum(hauteurs)),'#34312b')
+    draw=ImageDraw.Draw(out)
+    y=0
+    for k,height,label in zip('ab',hauteurs,['Mois complet','Aujourd’hui']):
+        x=0
+        for w in (412,1400):
+            left,right=shots[w,k]
+            assert left.size==right.size
+            diff=ImageChops.difference(left,right)
+            print(w,k,'pixels différents',sum(n for n,rgb in diff.getcolors(diff.width*diff.height) if rgb!=(0,0,0)))
+            for img,side in zip(shots[w,k],['MAQUETTE','RENDU']):
+                draw.text((x+8,y+8),f'{label}   {w} px   {side}',fill='white')
+                out.paste(img,(x,y+28))
+                x+=img.width+10
+        y+=height
+    out.save(ROOT/'sante2-planche.png')
+
+
 def run(browser, w, h, shots):
     size = dict(width=w,height=h)
     ref = browser.new_page(viewport=size, offline=True)
@@ -362,7 +517,7 @@ def run(browser, w, h, shots):
         b.check(key,expected)
         p.evaluate('document.fonts.ready')
         geometry(p)
-        assert not loc('#scenario').count() and loc('#st footer a').get_attribute('href')=='monitoring-v2.html#st'
+        navigation(loc)
         assert loc('nav a[aria-current]:visible').inner_text().endswith('Santé')
         limit = h if w>1050 else loc('#dock').bounding_box()['y']
         bottom = p.evaluate("document.querySelector('#states').getBoundingClientRect().bottom")
@@ -461,6 +616,10 @@ if __name__ == '__main__':
         print(browser.version)
         shots = {}
         for w,h in [(412,915),(884,1000),(1400,900)]:
-            run(browser,w,h,shots)
-        planche(shots)
+            couts(browser,w,h,shots)
+        planche_couts(shots)
+        if '--couts' not in sys.argv:
+            for w,h in [(412,915),(884,1000),(1400,900)]:
+                run(browser,w,h,shots)
+            planche(shots)
         browser.close()
