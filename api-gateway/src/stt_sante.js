@@ -1,4 +1,4 @@
-import { jourParis } from './stt_cout.js';
+import { coutNonCouvert, jourParis } from './stt_cout.js';
 
 const PAGE_MAX = 1000, PAGES_MAX = 1000;
 async function listerToutesLesCles(kv, prefix) {
@@ -146,8 +146,10 @@ export async function lireSante(kv, apps, ms = Date.now()) {
     if (perte) return sante;
     if (ms - dernier > 7200000) {
       // Les événements de coût sont par app et jour civil de Paris, tous moteurs confondus.
-      const indices = await Promise.all(apps.map(app => premiere(kv, `ce:${app}:${jourParis(0, ms)}:`)));
-      if (indices.some(Boolean)) return sante;
+      const jour = jourParis(0, ms);
+      for (const app of apps) {
+        if (await coutNonCouvert(kv, app, jour, dernier)) return sante;
+      }
     }
     couverture.etat = 'observee';
   } catch { /* conserver inconnue en cas de lecture incomplète */ }

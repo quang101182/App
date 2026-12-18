@@ -124,7 +124,6 @@ export async function lireSante(kv, garde, ms) {
     const [premier, perte] = await Promise.all([
       premiere(kv, 'sante:'), premiere(kv, 'perte:' + j),
     ]);
-    const compteur = garde.compteur_s; // cc:jour UTC, en secondes et non en appels
     couverture.depuis = premier ? premier.metadata.at : null;
     const groupes = new Map();
     let degradee = false, dernier = 0, cumul = 0, absentes = 0, nulles = 0;
@@ -150,9 +149,9 @@ export async function lireSante(kv, garde, ms) {
       }
     }
     sante.groupes = [...groupes.values()];
-    const silence = compteur > 0 && ms - dernier > 7200000;
-    if (compteur !== null && !silence && !perte) couverture.etat = 'observee';
     const ecart = garde.compteur_s === null ? null : cumul - garde.compteur_s;
+    const silence = ecart < 0 && ms - dernier > 7200000;
+    if (ecart !== null && !silence && !perte) couverture.etat = 'observee';
     Object.assign(garde, { cumul_s: cumul, ecart_s: ecart, durees_absentes: absentes, durees_nulles: nulles });
     if (!degradee && !silence && !perte && !absentes && ecart === 0) {
       garde.qualite_collecte = 'observee';
