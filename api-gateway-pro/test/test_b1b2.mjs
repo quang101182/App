@@ -116,7 +116,7 @@ for (const moteur of ['groq', 'mai2']) {
 amont = succes;
 {
   const b = banc();
-  assert.equal((await (await b.route('/health', 'GET')).json()).version, '1.35.0');
+  assert.equal((await (await b.route('/health', 'GET')).json()).version, '1.36.0');
   for (const app of ['', 'swp']) assert.deepEqual(await (await b.route('/admin/stt-engine?app=' + app, 'GET')).json(), await b.get());
   assert.equal((await b.route('/admin/stt-engine?app=inconnue', 'GET')).status, 400);
   const bascule = async version => {
@@ -403,4 +403,26 @@ for (const moteur of ['mai2', 'groq']) {
     assert.equal(b.events().length, 1);
   }
 }
+// 1 succès de 5 s. Seule l'activité non expliquée rend le silence suspect.
+for (const [minutes, secondes, etat, qualite] of [
+  [180, 5, 'observee', 'observee'],
+  [180, 6, 'inconnue', 'degradee'],
+  [30, 6, 'observee', 'degradee'],
+  [120, 6, 'observee', 'degradee'],
+  [180, 4, 'observee', 'degradee'],
+  [30, null, 'inconnue', 'degradee'],
+  [180, null, 'inconnue', 'degradee'],
+]) {
+  const b = banc();
+  const ms = Date.parse('2026-12-18T15:00:00Z');
+  const garde = { jour_utc: '2026-12-18', compteur_s: secondes };
+  const at = new Date(ms - minutes * 60000).toISOString();
+  await inscrire(b.kv, { id: 1, at, plateforme: 'swp', moteur: 'groq', issue: 'succes', duree_s: 5 });
+  const s = await lireSante(b.kv, garde, ms);
+  const cas = `${minutes} min, ${secondes} s`;
+  assert.equal(garde.ecart_s, secondes === null ? null : 5 - secondes, cas);
+  assert.equal(s.couverture.etat, etat, cas);
+  assert.equal(garde.qualite_collecte, qualite, cas);
+}
+
 console.log('B1/B2 OK');
