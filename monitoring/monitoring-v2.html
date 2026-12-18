@@ -814,7 +814,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.76.1-dk-jour';
+    const VERSION = 'v2.77.0-l0-fiabilite';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -1070,10 +1070,67 @@
     //  3. DictoKey (5 sources, jusqu'à 22 s à froid) s'ouvrait en 20 s à chaque fois.
     const CACHE_LS = 'monitoring_v2_cache_';
     const CACHE_TS_LS = 'monitoring_v2_cache_ts_';
+    const objet = v => !!v && typeof v === 'object' && !Array.isArray(v);
+    const liste = v => Array.isArray(v) && v.every(objet);
+    const nombres = (v, ...cles) => cles.every(k => Number.isFinite(v?.[k]));
+    const compteur = v => nombres(v, 'total', 'today');
+    const dateJour = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v));
+    const coutValide = v => dateJour(v.aujourdhui) && objet(v.apps) && Object.values(v.apps).every(a =>
+      objet(a?.jours) && Object.entries(a.jours).every(([j, moteurs]) => dateJour(j) && objet(moteurs)
+        && Object.values(moteurs).every(m => nombres(m, 'u', 'n', 's') && (m.nm == null || nombres(m,'nm')))));
+    const moteurValide = v => typeof v.engine === 'string' && !!v.engine && nombres(v, 'errors_today')
+      && (!v.last_error || Number.isFinite(Date.parse(v.last_error.ts)));
+    const contrats = {
+      mon: v => liste(v.daily) && liste(v.dau?.daily) && v.dau.daily.every(j => nombres(j.by_platform, 'mobile'))
+        && nombres(v.errors, 'total') && liste(v.errors.recent),
+      stats: v => nombres(v.stats?.today, 'transcriptions', 'rewrites', 'corrections', 'translations') && objet(v.stats.estimated_cost_month),
+      dev: v => liste(v.devices) && v.devices.every(d => typeof d.deviceId === 'string'),
+      play: v => nombres(v.aggregated, 'installs_28d') && dateJour(v.aggregated.last_data_date || v.aggregated.window_last_date),
+      fb: v => objet(v.aggregated) && Object.keys(v.aggregated).length > 0,
+      src: v => [v.j7,v.j30].every(j => nombres(j?.utilisateurs,'bulle_seule','clavier_seul','les_deux','autres') && objet(j.dictees)),
+      fun: v => liste(v.funnels?.premiere_dictee?.rows) && Object.values(v.funnels).every(f => liste(f?.rows)),
+      bienv: v => typeof v.config?.mode === 'string' && Array.isArray(v.refus) && Array.isArray(v.ombre),
+      cout: v => coutValide(v) && !!v.apps.dk,
+      swp: v => liste(v.customers_list) && compteur(v.site_visits) && nombres(v.usage_this_month,'transcriptions','translations'),
+      sv: v => liste(v.customers_list) && compteur(v.site_visits) && nombres(v.credits,'used','remaining','granted'),
+      licences: v => liste(v.licences) && v.licences.every(l => typeof l.payant === 'boolean'),
+      usage: v => v.jours > 0 && nombres(v.total,'appareilsUniques','appels','mots','audioSec') && nombres(v.cout,'total','stt','llm') && liste(v.serie),
+    };
+    // Le relevé accompagne les données, y compris après réouverture du navigateur.
+    async function lire(lectures, nom, requete, valide, obligatoire = false) {
+      try {
+        const r = await requete();
+        if (r.status !== 200) throw Error(`HTTP ${r.status}`);
+        const v = await r.json();
+        if (!v || v.ok === false || !valide(v)) throw Error('réponse invalide');
+        lectures[nom] = { ok: true, at: Date.now() };
+        return v;
+      } catch (e) {
+        lectures[nom] = { ok: false, at: Date.now() };
+        if (obligatoire || e.name === 'AbortError') {
+          if (e.name === 'AbortError') throw e;
+          throw Error(`${nom} · ${e.message}`);
+        }
+        return null;
+      }
+    }
+    function enregistrer(key, data) {
+      state.cache.set(key, data);
+      state.loadedAt.set(key, new Date());
+      state.error.delete(key);
+      echecAuto.delete(key);
+      persistCache(key, data);
+    }
+    function echecLecture(key, message) {
+      if (!state.cache.has(key)) state.error.set(key, message);
+      echecAuto.set(key, message);
+      try { if (state.cache.has(key)) persistCache(key, { ...state.cache.get(key), echec: true }); } catch {}
+    }
+
     function persistCache(key, data) {
       try {
         localStorage.setItem(CACHE_LS + key, JSON.stringify(data));
-        localStorage.setItem(CACHE_TS_LS + key, String(Date.now()));
+        localStorage.setItem(CACHE_TS_LS + key, String(state.loadedAt.get(key).getTime()));
       } catch (e) { /* quota dépassé : on garde au moins le cache mémoire de la session */ }
     }
     // Recharge cache + horodatage en mémoire. Retourne false si rien de valide → l'appelant fetch.
@@ -1083,7 +1140,13 @@
         const raw = localStorage.getItem(CACHE_LS + key);
         const ts = parseInt(localStorage.getItem(CACHE_TS_LS + key) || '', 10);
         if (!raw || !ts || Number.isNaN(ts)) return false;
-        state.cache.set(key, JSON.parse(raw));
+        const data = JSON.parse(raw);
+        if (!data?.lectures || !Number.isFinite(ts) || ts > Date.now()) return false;
+        if (key === 'dk' && !['mon','stats','dev'].every(k => data[k] && contrats[k](data[k]))) return false;
+        if (['sv','swp'].includes(key) && !contrats[key](data.overview)) return false;
+        if (key === 'dkpc' && (!contrats.licences(data.licences) || !contrats.usage(data.usage))) return false;
+        if (data.echec) echecAuto.set(key, 'dernière lecture échouée');
+        state.cache.set(key, data);
         state.loadedAt.set(key, new Date(ts));   // l'âge RÉEL des données, pas l'heure d'affichage
         return true;
       } catch (e) { return false; }
@@ -1093,30 +1156,41 @@
     function formatDate(date) { return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(date); }
     function relativeTime(date) { const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000)); return seconds < 60 ? "à l'instant" : seconds < 3600 ? `il y a ${Math.floor(seconds / 60)} min` : seconds < 86400 ? `il y a ${Math.floor(seconds / 3600)} h` : `il y a ${Math.floor(seconds / 86400)} j`; }
     function freshState(date) { const age = Date.now() - date.getTime(); return age > 86400000 ? ['Périmé', 'var(--crit)'] : age > 21600000 ? ['Vieillit', 'var(--warn)'] : ['Frais', 'var(--good)']; }
-
-    // P1 — Acquisition : 8 compteurs publics cookieless (gateway-pro), SANS token, fallback neutre par compteur.
+    async function lireCompteur(lectures, slug, clic, signal) {
+      const nom = (clic ? 'Clics ' : 'Visites ') + slug;
+      const champ = clic ? 'by_btn_all' : 'by_src';
+      const v = await lire(lectures, nom, () => fetch(`${ACQ_GATEWAY}/api/${clic ? 'click' : 'visit'}?page=${slug}`, { signal }), compteur);
+      if (!v) return null;
+      const erreurs = v.erreurs ?? [];
+      if (!Array.isArray(erreurs) || erreurs.length) lectures[nom].ok = false;
+      if (!Array.isArray(erreurs) || erreurs.includes(champ) || !objet(v[champ]) || !Object.values(v[champ]).every(Number.isFinite)) {
+        if (clic || v[champ] != null || v.erreurs != null) lectures[nom].ok = false;
+        v[champ] = null;
+      }
+      return v;
+    }
     const ACQ_GATEWAY = 'https://api-gateway-pro.quang101182.workers.dev';
     async function fetchAcq(signal) {
+      const lectures = {};
       const slugs = ['se7', 'dk', 'swp', 'sv', 'lnk'];  // v2.64.0 : + page de liens (bio TikTok)
       const calls = [];
       slugs.forEach(slug => {
-        calls.push(fetch(`${ACQ_GATEWAY}/api/visit?page=${slug}`, { signal }).then(r => r.json()).catch(() => ({ total: 0, today: 0 })));
-        calls.push(fetch(`${ACQ_GATEWAY}/api/click?page=${slug}`, { signal }).then(r => r.json()).catch(() => ({ total: 0, today: 0, by_btn_all: {} })));
+        calls.push(lireCompteur(lectures, slug, false, signal), lireCompteur(lectures, slug, true, signal));
       });
       const r = await Promise.all(calls);
       // v2.20.0 (25/07) : la tuile Leads lit le KV du worker se7enai (source de
       // vérité) — la tuile « waitlist » ne comptait que les beacons navigateur
       // (bloquables) : 4 affichés vs 7 leads réels. Endpoint public, compteurs
       // anonymes uniquement, cache 5 min côté worker.
-      const leads = await fetch('https://se7enai-chat.quang101182.workers.dev/api/leads_stats', { signal })
-        .then(r => r.json()).catch(() => null);
+      const leads = await lire(lectures, 'Leads', () => fetch('https://se7enai-chat.quang101182.workers.dev/api/leads_stats', { signal }),
+        v => v.ok && nombres(v,'total','acks_sent','awaiting') && nombres(v.by_type,'early','custom','support'));
       // v2.23.0 (03/08) — ONDINE EST PUBLIQUE DEPUIS LE 02/08 : le funnel ne mesurait que des CLICS
       // sur le bouton (beacons, bloquables par un adblock, répétables). Le seul chiffre DUR — combien
       // de fois l'installeur est réellement parti — vit chez GitHub (`download_count` par asset),
       // en lecture publique, sans token, CORS ouvert. Il n'était lu nulle part : à l'ouverture, la
       // question « est-ce que des gens l'ont téléchargé ? » n'avait pas de réponse dans le dashboard.
-      const dlReal = await fetchOndineDownloads(signal);
-      return { se7: { visit: r[0], clicks: r[1], leads, dlReal }, dk: { visit: r[2], clicks: r[3] }, swp: { visit: r[4], clicks: r[5] }, sv: { visit: r[6], clicks: r[7] }, lnk: { visit: r[8], clicks: r[9] }, generatedAt: Date.now() };
+      const dlReal = await fetchOndineDownloads(signal, lectures);
+      return { lectures, se7: { visit: r[0], clicks: r[1], leads, dlReal }, dk: { visit: r[2], clicks: r[3] }, swp: { visit: r[4], clicks: r[5] }, sv: { visit: r[6], clicks: r[7] }, lnk: { visit: r[8], clicks: r[9] }, generatedAt: Date.now() };
     }
 
     // Téléchargements RÉELS d'Ondine (GitHub Releases) + historique quotidien pour le delta.
@@ -1133,9 +1207,10 @@
     // seul tag. Le 04/09, v0.98.20 puis v0.98.21 sont sorties et le site a pointé sur la 21 le jour même :
     // avec le tag unique, la tuile se figeait à 63 pendant que les vrais téléchargements partaient ailleurs.
     const ondineIsPublic = rel => !rel.draft && !rel.prerelease && String(rel.published_at || '').slice(0, 10) >= ONDINE_PUBLIC_SINCE;
-    async function fetchOndineDownloads(signal) {
-      const rels = await fetch(ONDINE_RELEASES_API, { signal, headers: { Accept: 'application/vnd.github+json' } })
-        .then(r => (r.ok ? r.json() : null)).catch(() => null);
+    async function fetchOndineDownloads(signal, lectures) {
+      const rels = await lire(lectures, 'GitHub', () => fetch(ONDINE_RELEASES_API, { signal, headers: { Accept: 'application/vnd.github+json' } })
+        , v => liste(v) && v.every(r => typeof r.tag_name === 'string' && (r.draft || r.prerelease || !!r.published_at)
+          && liste(r.assets) && r.assets.every(a => typeof a.name === 'string' && nombres(a,'download_count'))));
       if (!Array.isArray(rels)) return { ok: false };
       // On ne compte QUE les installeurs (.exe / .zip portable). Les `.sha256` sont des fichiers de
       // vérification : les additionner gonflerait le total avec des lectures qui ne sont pas des installs.
@@ -1154,8 +1229,8 @@
       // juillet : affiche seul, il repond a une question que personne ne pose et noie celle qui compte
       // — « depuis qu'on a ouvert, est-ce que des gens telechargent ? ». Le cumul reste en note.
       const latest = byTag.find(t => t.pub) || byTag[0] || null;
-      const history = await fetch(`${ONDINE_DL_HISTORY_URL}?t=${Date.now()}`, { signal })
-        .then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const history = await lire(lectures, 'Historique Ondine', () => fetch(`${ONDINE_DL_HISTORY_URL}?t=${Date.now()}`, { signal })
+        , v => liste(v.snapshots) && v.snapshots.every(s => dateJour(s.date) && nombres(s,'public_total')));
       return { ok: true, total, publicTotal, publicTags, latest, byTag, history: (history && Array.isArray(history.snapshots)) ? history.snapshots : null };
     }
     // Delta depuis le dernier instantané STRICTEMENT antérieur à aujourd'hui. Renvoie null si
@@ -1185,7 +1260,6 @@
     const HOME_PRODUCTS = ['dk', 'swp', 'sv', 'dkpc'];
     // v2.70.0 (30/11/2026) : l'accueil affichait « actualisé il y a 1 min » au-dessus de chiffres DictoKey vieux de
     // 3 jours (Quang, smartphone) : l'échec du produit était avalé et le bandeau portait l'heure de l'ACCUEIL.
-    const echecAccueil = new Map();
     async function fetchHome(signal) {
       const acqP = fetchAcq(signal);
       const prods = HOME_PRODUCTS.map(async key => {
@@ -1193,67 +1267,59 @@
         if (cfg.auth === 'token' && !getToken(cfg)) return;
         try {
           const d = await (key === 'dk' ? fetchDk(cfg, signal, acqP) : fetchApp(cfg, signal));
-          state.cache.set(key, d); state.loadedAt.set(key, new Date()); state.error.delete(key); persistCache(key, d);
-          echecAccueil.delete(key);
+          if (!signal.aborted) enregistrer(key, d);
         } catch (e) {
           if (e && e.name === 'AbortError') throw e;
-          echecAccueil.set(key, (e && e.message) || String(e));   // v2.70.0 : avant, avalé en silence
+          echecLecture(key, e.message);
         }
       });
       const acq = await acqP;
       await Promise.all(prods);
-      return { acq };
+      return { acq, lectures: acq.lectures };
     }
 
     // Moteur générique : les endpoints vides ne déclenchent aucun fetch (vues non encore branchées).
     // Compteur public : tolérant par compteur (un slug mort ne doit pas vider la carte voisine).
-    function facVisit(slug, signal) {
-      return fetch(`${FACTORY_VISIT_GATEWAY}/api/visit?page=${encodeURIComponent(slug)}`, { signal })
-        .then(r => (r.ok ? r.json() : null))
-        .then(j => (j ? { total: j.total || 0, today: j.today || 0 } : null))
-        .catch(() => null);
+    function facVisit(slug, signal, lectures) {
+      return lire(lectures, slug, () => fetch(`${FACTORY_VISIT_GATEWAY}/api/visit?page=${encodeURIComponent(slug)}`, { signal }), compteur);
     }
     async function fetchFactory(cfg, signal) {
+      const lectures = {};
       const visitPromises = FACTORY_ACCOUNTS.map(a => {
         if (a.placeholder) return Promise.resolve(null);   // garde l'index aligné sur FACTORY_ACCOUNTS
         return Promise.all([
-          facVisit(a.visitSlug, signal),
-          a.instrumented ? facVisit(`${a.visitSlug}-buy`, signal) : Promise.resolve(null),
-          a.instrumented ? facVisit(`${a.visitSlug}-dl`, signal) : Promise.resolve(null)
+          facVisit(a.visitSlug, signal, lectures),
+          a.instrumented ? facVisit(`${a.visitSlug}-buy`, signal, lectures) : Promise.resolve(null),
+          a.instrumented ? facVisit(`${a.visitSlug}-dl`, signal, lectures) : Promise.resolve(null)
         ]).then(r => ({ visits: r[0], buy: r[1], dl: r[2] }));
       });
       // Token ABSENT → on n'appelle même pas le worker (zéro bruit console, pas de dead-end). Token BLANC → idem :
       // la prod ne trim pas ici et part en `Bearer " "` voué au 401 alors que son propre prompt refuse d'écrire un blanc.
       const token = (getToken(cfg) || '').trim();
       const statsPromise = token
-        ? fetch(`${FACTORY_STATS_BASE}/overview`, { signal, headers: { Authorization: `Bearer ${token}` } })
-            .then(r => (r.ok ? r.json() : null)).catch(() => null)
+        ? lire(lectures, 'Factory', () => fetch(`${FACTORY_STATS_BASE}/overview`, { signal, headers: { Authorization: `Bearer ${token}` } }), v => objet(v.accounts))
         : Promise.resolve(null);
       const [visits, stats] = await Promise.all([Promise.all(visitPromises), statsPromise]);
       // `hadToken` fige l'état du token AU MOMENT du fetch : sinon un cache contenant des ventes se rend
       // comme frais après suppression du token (bug prod : token lu live, stats lues au cache).
-      return { accounts: FACTORY_ACCOUNTS, visits, stats, hadToken: !!token };
+      return { lectures, accounts: FACTORY_ACCOUNTS, visits, stats, hadToken: !!token };
     }
     // Studio : planning statique + un rollup JSON. Passe par fetchApp → hérite de l'AbortSignal et du cache
     // (la prod le lance en fire-and-forget sans signal depuis un render synchrone, et refetch à CHAQUE clic de chip).
     async function fetchStudio(signal) {
-      try {
-        const r = await fetch(`${STUDIO_PERF_URL}?t=${Date.now()}`, { signal });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return { perf: await r.json() };
-      } catch (e) {
-        if (e.name === 'AbortError') throw e;
-        return { perf: null, perfError: e.message || String(e) };   // le planning reste lisible sans le rollup
-      }
+      const lectures = {};
+      const perf = await lire(lectures, 'Studio', () => fetch(`${STUDIO_PERF_URL}?t=${Date.now()}`, { signal }), v => liste(v.posts));
+      return { lectures, perf };
     }
     // v2.60.0 (07/11/2026, accord de Quang) — « Mes apps & liens ». SOURCE UNIQUE : data/liens.json, lue AUSSI par la
     // commande /apps du bot Telegram (n8n, noeud code-apps) → une mise à jour ici met le bot à jour. Fichier public :
     // les projets hors Se7en AI arrivent par le worker privé (window.__LIENS_PRIVE), jamais par ce fichier.
     const LIENS_URL = 'data/liens.json';
     async function fetchLiens(signal) {
-      const r = await fetch(`${LIENS_URL}?t=${Date.now()}`, { signal });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return { liens: await r.json() };
+      const lectures = {};
+      const liens = await lire(lectures, 'Liens', () => fetch(`${LIENS_URL}?t=${Date.now()}`, { signal }),
+        v => liste(v.groupes) && v.groupes.every(g => liste(g.liens)), true);
+      return { lectures, liens };
     }
     function renderLiensView(data) {
       const d = data && data.liens;
@@ -1293,13 +1359,12 @@
       if (cfg.key === 'factory') return fetchFactory(cfg, signal);
       if (cfg.key === 'studio') return fetchStudio(signal);
       if (cfg.key === 'st') return {};   // le bandeau se lit LUI-MÊME en direct (jamais depuis le cache)
-      const payload = {};
+      const payload = { lectures: {} };
       for (const [name, endpoint] of Object.entries(cfg.endpoints || {})) {
         if (!endpoint) continue;
         const url = endpoint.startsWith('http') ? endpoint : `${cfg.gateway || ''}${endpoint}`;
-        const response = await fetch(url, { signal, headers: cfg.auth === 'token' ? { Authorization: `Bearer ${getToken(cfg)}` } : {} });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        payload[name] = await response.json();
+        payload[name] = await lire(payload.lectures, name, () => fetch(url, { signal, headers: cfg.auth === 'token' ? { Authorization: `Bearer ${getToken(cfg)}` } : {} }),
+          contrats[name === 'overview' ? cfg.key : name], true);
       }
       return payload;
     }
@@ -1330,25 +1395,44 @@
       const isOpen = Object.prototype.hasOwnProperty.call(panelState, id) ? !!panelState[id] : open;
       return `<section class="panel" data-open="${isOpen}" id="${id}"><button class="panel-toggle" type="button" aria-expanded="${isOpen}" aria-controls="${id}-content"><span class="panel-title">${safeText(title)}</span>${meta ? `<span class="panel-meta">${safeText(meta)}</span>` : ''}<span class="panel-chevron" aria-hidden="true">⌄</span></button><div class="panel-content" id="${id}-content">${content}</div></section>`;
     }
-    // La couleur ne porte JAMAIS l'info seule : le mot (Frais/Vieillit/Périmé) la dit toujours.
-    // Au-delà de 6 h le bandeau se teinte (orange), au-delà de 24 h il passe en rouge — comme le « stale » de la prod.
-    function FreshBar(app) {
-      let at = state.loadedAt.get(app.key) || new Date();
-      let retard = '';
-      if (app.key === 'home') {
-        const enRetard = [];
-        HOME_PRODUCTS.forEach(k => {
-          const cfgP = getApp(k), t = state.loadedAt.get(k);
-          if (cfgP.auth === 'token' && !getToken(cfgP)) return;
-          if (t && t < at) at = t;
-          if (echecAccueil.has(k) || (t && Date.now() - t.getTime() > 3600000)) enRetard.push(`${cfgP.name} (${t ? relativeTime(t) : 'jamais chargé'})`);
-        });
-        if (enRetard.length) retard = ` · <strong class="fresh-echec">⚠ pas à jour : ${safeText(enRetard.join(', '))}</strong>`;
+    let direct = {};
+    function couverture(key) {
+      const releves = {};
+      function ajouter(k, prefixe = '') {
+        const data = state.cache.get(k), nom = getApp(k).name;
+        if (!data || echecAuto.has(k) || state.error.has(k)) {
+          releves[nom] = { ok: false, ancien: state.loadedAt.get(k) };
+          return;
+        }
+        for (const [source, lecture] of Object.entries(data.lectures || {})) {
+          if (prefixe && source in releves && /^(Visites|Clics) dk$/.test(source)) continue;
+          releves[prefixe + source] = lecture;
+        }
       }
-      const [label, color] = freshState(at);
-      const age = Date.now() - at.getTime();
-      const tone = age > 86400000 ? 'perime' : age > 21600000 ? 'vieillit' : 'frais';
-      return `<button class="freshbar" type="button" data-refresh="${app.key}" data-fresh="${tone}" style="--fresh-color:${color}" title="Actualiser cette vue"><span class="fresh-dot" aria-hidden="true"></span><span><strong>${label}</strong><span class="fresh-long"> · ${app.key === 'st' ? 'lues en direct' : 'données ' + (app.auth === 'token' ? 'protégées' : app.key === 'home' ? (HOME_PRODUCTS.some(k => getToken(getApp(k))) ? 'protégées et publiques' : 'publiques seulement') : 'publiques')} · actualisées le <strong>${formatDate(at)}</strong></span> (${relativeTime(at)})${echecAuto.has(app.key) ? ` · <strong class="fresh-echec">⚠ mise à jour échouée${/trop lente/.test(echecAuto.get(app.key)) ? ' (passerelle trop lente)' : ''}</strong>` : ''}${retard}${autoActif() && !SANS_AUTO.has(app.key) ? '<span class="fresh-long"> · auto</span>' : ''}</span><span class="fresh-action">${state.controller && state.controllerKey === app.key ? '↻ actualisation…' : '↻ Actualiser'}</span></button>`;
+      if (key !== 'st') ajouter(key);
+      if (key === 'home') for (const k of HOME_PRODUCTS) {
+        if (getToken(getApp(k))) ajouter(k, getApp(k).name + ' · ');
+      }
+      if (key === 'st' || key === 'dk') Object.assign(releves, direct);
+      return Object.entries(releves);
+    }
+    const absentes = lignes => lignes.filter(([,v]) => !v.ok).map(([k]) => k);
+    const dateLecture = ([k,v]) => k + ' · ' + (v.ok ? formatDate(new Date(v.at))
+      : 'inconnue' + (v.ancien ? ' · dernier relevé du ' + formatDate(v.ancien) : v.at ? ' · tentative du ' + formatDate(new Date(v.at)) : ''));
+    function FreshBar(app) {
+      const lignes = couverture(app.key), manque = absentes(lignes);
+      const partiel = manque.length || !lignes.length;
+      const at = partiel ? null : new Date(Math.min(...lignes.map(([,v]) => v.at)));
+      const [label, color] = partiel
+        ? [`Partiel · ${lignes.length - manque.length}/${lignes.length} sources · ${manque.join(', ')}`, 'var(--warn)']
+        : freshState(at);
+      const tone = partiel || label === 'Vieillit' ? 'vieillit' : label === 'Frais' ? 'frais' : 'perime';
+      const dates = lignes.map(dateLecture).join(' · ');
+      return `<button class="freshbar" type="button" data-refresh="${app.key}" data-fresh="${tone}" style="--fresh-color:${color};overflow-wrap:anywhere" title="Actualiser cette vue"><span class="fresh-dot" aria-hidden="true"></span><span><strong>${safeText(label)}</strong>`
+        + (at ? ` · ${formatDate(at)} (${relativeTime(at)})` : ' · ⚠ lecture incomplète')
+        + (autoActif() && !SANS_AUTO.has(app.key) ? '<span class="fresh-long"> · auto</span>' : '')
+        + `</span><span class="fresh-action">${state.controllerKey === app.key ? '↻ actualisation…' : '↻ Actualiser'}</span></button>`
+        + (app.key === 'st' ? '' : `<details class="acq-when" style="overflow-wrap:anywhere" ${partiel ? 'open' : ''}><summary>Lectures par source</summary>${safeText(dates)}</details>`);
     }
 
     // === P1 — Acquisition (parité stricte avec index.html v1.23.0, formules identiques) ===
@@ -1366,6 +1450,7 @@
     function acqPct(n, d) { return (!d || d <= 0) ? '—' : `${Math.round((n / d) * 1000) / 10}%`; }
 
     function renderAcqHub(se7) {
+      const detailsClics = !!se7?.clicks?.by_btn_all;
       const visit = (se7 && se7.visit) || { total: 0, today: 0 };
       const bb = (se7 && se7.clicks && se7.clicks.by_btn_all) || {};
       const g = key => acqInt(bb[key]);
@@ -1449,7 +1534,7 @@
         // Dernier maillon, et le SEUL qui ne soit pas déclaratif : le fichier est réellement parti.
         // `prev: dl` met en regard les deux mesures — un écart fort dit soit des clics bloqués par un
         // adblock (beacon perdu), soit des téléchargements venus d'ailleurs que du site (lien direct).
-        { label: '💾 Installeur récupéré (GitHub)', val: dlRealOk ? dlReal.publicTotal : '—', prev: dlRealOk ? dl : null,
+        { label: '💾 Installeur récupéré (GitHub)', val: dlRealOk ? dlReal.publicTotal : 'inconnu', prev: dlRealOk ? dl : null,
           note: dlRealOk ? `depuis ${ONDINE_PUBLIC_TAG} (${dlPubN} version${dlPubN > 1 ? 's' : ''}) · mesure GitHub · hors winget` : 'GitHub injoignable' },
         { label: '🔗 Clic sortant', val: outTotal, prev: vTot, note: 'vers store / app' }
       ];
@@ -1482,7 +1567,7 @@
         .filter(o => o.v > 0)
         .sort((a, b) => b.v - a.v);
       const srcSum = srcParts.reduce((n, o) => n + o.v, 0);
-      const srcDetail = srcParts.length
+      const srcDetail = !visit.by_src ? '<div class="acq-detail">Origine des visites inconnue</div>' : srcParts.length
         ? `<div class="acq-detail">Origine des visites : ${srcParts.map(o => `${safeText(o.name)} <strong>${o.v}</strong>`).join(' · ')}${srcSum < vTot ? ` — <span style="opacity:.75">sur ${vTot} visites au total ; l’origine n’est mesurée que depuis le 03/08</span>` : ''}</div>`
         : `<div class="acq-detail">Origine des visites : <span style="opacity:.75">rien encore — la mesure démarre au 03/08 (liens épinglés <code>?src=</code>)</span></div>`;
       // Ordre des tuiles (21/07) — « Clics sortants » passe EN TÊTE : si Ondine sert de vitrine aux autres
@@ -1502,9 +1587,9 @@
       //     PR passe, ce total devient un plancher, pas un total.
       const dlDeltaTxt = dlDelta ? ` · +${dlDelta.delta} depuis le ${isoFr(dlDelta.since)}` : '';
       const dlNote = dlRealOk
-        ? `versions publiques depuis le 02/08 (${dlPubN}) · ${dl} clic(s) · hors winget · ${dlReal.total} tous builds${dlDeltaTxt}`
-        : `GitHub injoignable — ${dl} clic(s) sur l’installeur (déclaratif)`;
-      const dlVal = dlRealOk ? dlReal.publicTotal : dl;
+        ? `versions publiques depuis le 02/08 (${dlPubN}) · ${detailsClics ? dl : 'inconnu'} clic(s) · hors winget · ${dlReal.total} tous builds${dlDeltaTxt}`
+        : 'GitHub injoignable';
+      const dlVal = dlRealOk ? dlReal.publicTotal : 'inconnu';
       // v2.20.0 (25/07, demande Quang) : la tuile « Waitlist » (beacons, 4 au
       // compteur alors que 7 leads réels) devient « Leads » lue dans le KV —
       // total, ventilation par voie, accusés automatiques, en attente de réponse.
@@ -1513,8 +1598,8 @@
       const leadsNote = leads && leads.ok
         ? `accès ${bt.early} · sur-mesure ${bt.custom} · soutien ${bt.support} · accusés auto ${leads.acks_sent} · en attente ${leads.awaiting}`
         : 'stats indisponibles (worker)';
-      const leadsVal = leads && leads.ok ? leads.total : '—';
-      const recap = `<div class="kpi-grid acq-recap">${KpiTile('Téléchargements', dlVal, dlNote)}${KpiTile('Clics sortants', outTotal, safeText(outRate + outDest))}${KpiTile('Visites', vTot, vToday > 0 ? `+${vToday} auj.` : '—')}${KpiTile('Leads', leadsVal, safeText(leadsNote))}</div>`;
+      const leadsVal = leads && leads.ok ? leads.total : 'inconnu';
+      const recap = `<div class="kpi-grid acq-recap">${KpiTile('Téléchargements', dlVal, dlNote)}${KpiTile('Clics sortants', detailsClics ? outTotal : 'inconnu', !detailsClics ? `Total clics · ${se7?.clicks?.total ?? 'inconnu'}` : se7.visit ? safeText(outRate + outDest) : 'Visites inconnues')}${KpiTile('Visites', se7?.visit ? vTot : 'inconnu', vToday > 0 ? `+${vToday} auj.` : '—')}${KpiTile('Leads', leadsVal, safeText(leadsNote))}</div>`;
       // Détail par version + trace de l'ère du gel. La ventilation par tag répond à la seule question qui
       // compte depuis l'ouverture : combien sur la version RÉELLEMENT publique, par opposition aux builds
       // de test distribués au cercle restreint avant le 02/08.
@@ -1536,33 +1621,32 @@
       const dlHint = dlRealOk && !dlDelta
         ? `<div class="acq-detail">Pas encore de « depuis hier » : GitHub ne donne qu’un cumul. Le delta apparaîtra dès le 2ᵉ instantané de <code>ondine/scripts/downloads_snapshot.py</code>.</div>`
         : '';
-      return `<div class="acq-hub-head"><h3>🌐 Hub — <a href="https://se7enai.com" target="_blank" rel="noopener">se7enai.com ↗</a></h3></div><p class="acq-hub-desc">Tête de pont (lien bio TikTok). Visite → démo → chat → CTA → waitlist → téléchargement → clic sortant.</p>${recap}${dlByTag}${dlHint}<div class="acq-sub">Funnel d’acquisition du hub</div><div class="funnel">${rows}</div>${detail}${rescueTxt}${gapTxt}${srcDetail}${donateTxt}${dlLegacy}`;
+      return `<div class="acq-hub-head"><h3>🌐 Hub — <a href="https://se7enai.com" target="_blank" rel="noopener">se7enai.com ↗</a></h3></div><p class="acq-hub-desc">Tête de pont (lien bio TikTok). Visite → démo → chat → CTA → waitlist → téléchargement → clic sortant.</p>${recap}${dlByTag}${dlHint}<div class="acq-sub">Funnel d’acquisition du hub</div>${detailsClics && se7.visit ? `<div class="funnel">${rows}</div>` : 'Parcours inconnu'}${detail}${rescueTxt}${gapTxt}${srcDetail}${detailsClics ? donateTxt : ''}${dlLegacy}`;
     }
     function renderAcqSites(data) {
       return ['lnk', 'dk', 'swp', 'sv'].map(key => {
         const m = ACQ_META[key], d = data[key] || {};
-        const visit = d.visit || { total: 0, today: 0 };
-        const clicks = d.clicks || { total: 0, by_btn_all: {} };
-        const vTot = acqInt(visit.total), vToday = acqInt(visit.today);
-        const bb = clicks.by_btn_all || {};
-        let outTotal = 0; const outParts = [];
-        if (m.outMode === 'total') { outTotal = acqInt(clicks.total); }
-        else { Object.keys(bb).forEach(b => { if (b.indexOf('out:') === 0) { const v = acqInt(bb[b]); outTotal += v; outParts.push({ name: b.slice(4), v }); } }); }
+        const visit = d.visit || {};
+        const vTot = visit.total ?? 'inconnu', vToday = visit.today;
+        const outTotal = acqSiteOut(data, key) ?? 'inconnu';
+        const outParts = Object.entries(d.clicks?.by_btn_all || {}).filter(([k]) => k.startsWith('out:'))
+          .map(([k,v]) => ({name: k.slice(4), v}));
         outParts.sort((a, b) => b.v - a.v);
-        const w = vTot > 0 ? Math.max(2, Math.min(100, Math.round((outTotal / vTot) * 100))) : 0;
+        const w = vTot > 0 && Number.isFinite(outTotal) ? Math.max(2, Math.min(100, Math.round((outTotal / vTot) * 100))) : 0;
         let detail = outParts.length ? `<div class="acq-detail">Détail : ${outParts.map(o => `${safeText(o.name)} <strong>${o.v}</strong>`).join(' · ')}</div>` : '';
         if (m.showSrc) {
           const bs = visit.by_src || {};
           const sp = Object.keys(bs).map(k => ({ name: k, v: acqInt(bs[k]) })).filter(o => o.v > 0).sort((a, b) => b.v - a.v);
-          detail = `<div class="acq-detail">Origine des visites : ${sp.length ? sp.map(o => `${safeText(o.name)} <strong>${o.v}</strong>`).join(' · ') : '<span style="opacity:.75">rien encore</span>'}</div>` + detail;
+          detail = `<div class="acq-detail">Origine des visites : ${!visit.by_src ? 'inconnue' : sp.length ? sp.map(o => `${safeText(o.name)} <strong>${o.v}</strong>`).join(' · ') : '<span style="opacity:.75">rien encore</span>'}</div>` + detail;
         }
-        return `<article class="acq-site" style="--product-color:${m.color}"><div class="acq-site-head"><a href="${m.url}" target="_blank" rel="noopener">${safeText(m.name)} ↗</a><span class="acq-rate">taux sortant <strong>${acqPct(outTotal, vTot)}</strong></span></div><div class="acq-metrics"><div><span class="acq-mlabel">Visites</span><span class="acq-mvalue">${vTot}</span><span class="acq-mnote">${vToday > 0 ? `+${vToday} auj.` : '—'}</span></div><div><span class="acq-mlabel">Clics sortants</span><span class="acq-mvalue acq-out">${outTotal}</span><span class="acq-mnote">${safeText(m.outNote)}</span></div></div><div class="acq-progress"><i style="width:${w}%"></i></div>${detail}</article>`;
+        if (d.clicks && !d.clicks.by_btn_all) detail += `<div class="acq-detail">Total clics · ${d.clicks.total} · détail inconnu</div>`;
+        return `<article class="acq-site" style="--product-color:${m.color}"><div class="acq-site-head"><a href="${m.url}" target="_blank" rel="noopener">${safeText(m.name)} ↗</a><span class="acq-rate">taux sortant <strong>${Number.isFinite(outTotal) && d.visit ? acqPct(outTotal, vTot) : 'inconnu'}</strong></span></div><div class="acq-metrics"><div><span class="acq-mlabel">Visites</span><span class="acq-mvalue">${vTot}</span><span class="acq-mnote">${vToday > 0 ? `+${vToday} auj.` : '—'}</span></div><div><span class="acq-mlabel">Clics sortants</span><span class="acq-mvalue acq-out">${outTotal}</span><span class="acq-mnote">${safeText(m.outNote)}</span></div></div><div class="acq-progress"><i style="width:${w}%"></i></div>${detail}</article>`;
       }).join('');
     }
     function renderAcq(data) {
       data = data || {};
-      const when = data.generatedAt ? new Date(data.generatedAt).toLocaleString('fr-FR') : '';
-      return `<p class="acq-northstar">North-star : <strong>taux visite → clic sortant</strong>. Le hub se7enai.com (tête de pont TikTok) puis les sites vitrines. Cookieless, gateway-pro.</p><section class="section acq-hub">${renderAcqHub(data.se7)}</section><section class="section"><div class="section-head"><h2>Sites vitrines</h2></div>${renderAcqSites(data)}</section><div class="acq-when">Dernière mesure : ${safeText(when)}</div>`;
+      const when = data.generatedAt && !absentes(Object.entries(data.lectures)).length ? new Date(data.generatedAt).toLocaleString('fr-FR') : '';
+      return `<p class="acq-northstar">North-star : <strong>taux visite → clic sortant</strong>. Le hub se7enai.com (tête de pont TikTok) puis les sites vitrines. Cookieless, gateway-pro.</p><section class="section acq-hub">${renderAcqHub(data.se7)}</section><section class="section"><div class="section-head"><h2>Sites vitrines</h2></div>${renderAcqSites(data)}</section><div class="acq-when">${when ? 'Dernière mesure · ' + safeText(when) : 'Mesure partielle'}</div>`;
     }
 
     // === P3 — Produits payants : helpers PORTÉS À L'IDENTIQUE de la prod (index.html v1.23.0 l.2244-2298, 2488-2501).
@@ -1624,26 +1708,30 @@
 
     async function fetchDk(cfg, signal, acqP) {
       const headers = { Authorization: `Bearer ${getToken(cfg)}` };
-      const j = async url => { const r = await fetch(url, { signal, headers }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); };
-      const pub = url => fetch(url, { signal }).then(r => r.ok ? r.json() : null).catch(() => null);
+      const lectures = {};
+      const j = (cle, chemin, obligatoire = false) => lire(lectures, cle,
+        () => fetch(`${DK_GATEWAY}/admin/${chemin}`, { signal, headers }), contrats[cle === 'fb28' ? 'fb' : cle], obligatoire);
+      const publicDk = async clic => {
+        if (!acqP) return lireCompteur(lectures, 'dk', clic, signal);
+        const a = await acqP, nom = clic ? 'Clics dk' : 'Visites dk';
+        lectures[nom] = a.lectures[nom];
+        return clic ? a.dk.clicks : a.dk.visit;
+      };
       const [mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv, cout] = await Promise.all([
-        j(`${DK_GATEWAY}/admin/monitoring?period=${DK_PERIOD}&advanced=1`),
-        j(`${DK_GATEWAY}/admin/stats`),
-        j(`${DK_GATEWAY}/admin/devices`),
-        acqP ? acqP.then(a => a.dk.visit) : pub(`${ACQ_GATEWAY}/api/visit?page=dk`),
-        acqP ? acqP.then(a => a.dk.clicks) : pub(`${ACQ_GATEWAY}/api/click?page=dk`),
-        // Play Store toléré (403 possible pendant la propagation Google). AWAITÉ ici, contrairement au prod qui le
-        // lance en fire-and-forget depuis render() → la race condition du prod (window._kpiDevicesCtx + re-render
-        // via updateKpiDevices) disparaît. Chiffres finaux identiques, un seul rendu.
-        j(`${DK_GATEWAY}/admin/playstore-stats`).catch(() => null),
-        j(`${DK_GATEWAY}/admin/firebase-stats?period=7d`).catch(() => null),   // toléré (cache KV 1h, données J-1)
-        j(`${DK_GATEWAY}/admin/firebase-stats?period=28d`).catch(() => null),  // v2.66.0 : 28 j pour « Pourquoi ils partent »
-        j(`${DK_GATEWAY}/admin/source-split`).catch(() => null),   // v2.45.0 : bulle / clavier / les deux (gateway v1.8.0)
-        j(`${DK_GATEWAY}/admin/funnel?days=28`).catch(() => null),   // v2.46.0 : nouvel accueil de l'app v2.74.0 (gateway v1.11.0)
-        j(`${DK_GATEWAY}/admin/bienvenue?days=14`).catch(() => null),   // v2.51.0 : semaine de bienvenue (gateway v1.17.0)
-        j(`${DK_GATEWAY}/admin/stt-cout`).catch(() => null)   // v2.59.0 : coût RÉEL des dictées par moteur (même source que Moteurs & coûts)
+        j('mon', `monitoring?period=${DK_PERIOD}&advanced=1`, true), j('stats','stats', true), j('dev','devices', true),
+        publicDk(false), publicDk(true), j('play','playstore-stats'), j('fb','firebase-stats?period=7d'),
+        j('fb28','firebase-stats?period=28d'), j('src','source-split'), j('fun','funnel?days=28'),
+        j('bienv','bienvenue?days=14'), j('cout','stt-cout')
       ]);
-      return { mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv, cout };
+      const sg = mon.subscriptions_google;
+      if (!sg?.ok || !nombres(sg,'active','new_in_period','cancelled_in_period') || !sg.as_of) {
+        lectures['Google abonnements'] = { ...lectures.mon, ok: false };
+        if (!nombres(sg,'active')) mon.subscriptions_google = null;
+      }
+      for (const [k,v] of Object.entries({fb,fb28})) {
+        if (v && Object.keys(v.errors || {}).length) lectures[k].ok = false;
+      }
+      return { lectures, mon, stats, dev, visit, click, play, fb, fb28, src, fun, bienv, cout };
     }
 
     function dkFmtDateTime(s) { const d = new Date(s); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
@@ -1704,7 +1792,7 @@
       const num = v => parseFloat(String(v || '0').replace('$', '').replace(',', '.')) || 0;
       const llm = num(ecm.llm || ecm.groq_llm), trad = num(ecm.azure || ecm.azure_translate);
       const c = payload && payload.cout, app = c && c.apps && c.apps.dk;
-      if (!app || !app.jours || !c.aujourdhui) return { repli: true, total: num(ecm.total), dictees: num(ecm.whisper || ecm.groq_whisper), llm, trad };
+      if (!app || !app.jours || !c.aujourdhui) return { repli: true, total: null, dictees: null, llm, trad };
       const mois = String(c.aujourdhui).slice(0, 7);
       let dictees = 0;
       for (const [jour, moteurs] of Object.entries(app.jours)) if (jour.startsWith(mois)) for (const v of Object.values(moteurs || {})) dictees += v.u || 0;
@@ -2272,9 +2360,11 @@
     // Somme cohérente avec la vue acq : hub/swp/sv comptent les `out:*`, DictoKey compte `clicks.total` (outMode).
     function acqSiteOut(acq, key) {
       const d = acq[key] || {};
-      const clicks = d.clicks || {};
+      const clicks = d.clicks;
+      if (!clicks) return null;
       if ((ACQ_META[key] || {}).outMode === 'total') return acqInt(clicks.total);
-      const bb = clicks.by_btn_all || {};
+      const bb = clicks.by_btn_all;
+      if (!bb) return null;
       return Object.keys(bb).reduce((sum, b) => b.indexOf('out:') === 0 ? sum + acqInt(bb[b]) : sum, 0);
     }
     // Agrégats produit pour la Home. La Home est TOKEN-LESS (décision roadmap §4) : elle ne fetche JAMAIS
@@ -2317,6 +2407,7 @@
       const list = [];
       if (acq) ['dk', 'swp', 'sv'].forEach(k => {
         if (isVitrine(k)) return;
+        if (!acq[k]?.clicks?.by_btn_all) return;
         const vTot = acqInt(((acq[k] || {}).visit || {}).total);
         if (vTot >= 50 && acqSiteOut(acq, k) === 0) list.push({ level: 'attention', title: ACQ_META[k].name, message: `${vTot} visites mais aucun clic sortant — le parcours de sortie ne convertit pas.` });
       });
@@ -2680,20 +2771,34 @@
       return `<button type="button" class="stt-banner stt-lien" data-route="st"><span class="stt-title">Moteur de transcription</span><span>Interrupteur DictoKey (Android + PC) → onglet <b>Moteurs</b></span></button>`;
     }
 
+    async function lectureDirecte(lot, nom, url, jeton, valide) {
+      lot[nom] = {};
+      const tok = getToken(getApp(jeton));
+      return lire(lot, nom, () => {
+        if (!tok) throw Error('jeton absent');
+        return fetch(url, { headers: { Authorization: `Bearer ${tok}` }, cache: 'no-store', signal: AbortSignal.timeout(90000) });
+      }, valide);
+    }
+    function actualiserBandeau() {
+      const barre = document.querySelector('.freshbar');
+      if (!barre) return;
+      if (barre.nextElementSibling?.matches('details.acq-when')) barre.nextElementSibling.remove();
+      barre.outerHTML = FreshBar(getApp(state.activeKey));
+    }
+    function afficherDirect(el, lot, noms, html) {
+      if (!el.isConnected || lot !== direct) return;
+      el.outerHTML = html;
+      const bloc = document.getElementById(el.id);
+      if (bloc) bloc.insertAdjacentHTML('beforeend', `<div class="stt-meta">${safeText(noms.map(n => dateLecture([n,lot[n]])).join(' · '))}</div>`);
+      actualiserBandeau();
+    }
     async function dkSttLoad() {
-      const el = document.getElementById('dk-stt-banner');
+      const el = document.getElementById('dk-stt-banner'), lot = direct;
       if (!el) return;
-      const etats = await Promise.all(STT_SOURCES.map(async s => {
-        const tok = getToken(getApp(s.app));
-        if (!tok) return { ...s, erreur: 'jeton absent' };
-        try {
-          const r = await fetch(`${s.base}/admin/stt-engine`, { headers: { Authorization: `Bearer ${tok}` }, cache: 'no-store' });
-          if (!r.ok) return { ...s, erreur: `HTTP ${r.status}` };
-          return { ...s, etat: await r.json() };
-        } catch (e) { return { ...s, erreur: e.message || 'réseau' }; }
-      }));
-      const el2 = document.getElementById('dk-stt-banner');
-      if (el2) el2.outerHTML = sttRender(etats);
+      const etats = await Promise.all(STT_SOURCES.map(async s => ({
+        ...s, etat: await lectureDirecte(lot, s.nom, `${s.base}/admin/stt-engine`, s.app, moteurValide), erreur: 'état inconnu'
+      })));
+      afficherDirect(el, lot, etats.map(s => s.nom), sttRender(etats));
     }
 
     function sttRender(etats) {
@@ -2702,6 +2807,7 @@
       const pannes = ok.reduce((n, e) => n + (e.etat.errors_today || 0), 0);
       let cls, titre;
       if (pannes > 0) { cls = 'stt-panne'; titre = `⚠ ${pannes} panne${pannes > 1 ? 's' : ''} MAI aujourd'hui`; }
+      else if (ok.length !== etats.length) { cls = 'stt-panne'; titre = 'État incomplet'; }
       else if (moteurs.length > 1) { cls = 'stt-mixte'; titre = 'Moteurs différents selon la plateforme'; }
       else if (moteurs[0] === 'mai2') { cls = 'stt-mai'; titre = '● MAI-Transcribe-2'; }
       else if (moteurs[0] === 'groq') { cls = 'stt-groq'; titre = '● Groq Whisper'; }
@@ -2812,18 +2918,12 @@
     }
 
     async function coutLoad() {
-      if (!document.getElementById('cout-bloc')) return;
-      const lus = await Promise.all(COUT_SOURCES.map(async s => {
-        const tok = getToken(getApp(s.jeton));
-        if (!tok) return { ...s, erreur: 'jeton absent' };
-        try {
-          const r = await fetch(`${s.base}/admin/stt-cout`, { headers: { Authorization: `Bearer ${tok}` }, cache: 'no-store' });
-          if (!r.ok) return { ...s, erreur: `HTTP ${r.status}` };
-          return { ...s, data: await r.json() };
-        } catch (e) { return { ...s, erreur: e.message || 'réseau' }; }
-      }));
-      const el = document.getElementById('cout-bloc');
-      if (el) el.outerHTML = coutRender(lus);
+      const el = document.getElementById('cout-bloc'), lot = direct;
+      if (!el) return;
+      const lus = await Promise.all(COUT_SOURCES.map(async s => ({
+        ...s, data: await lectureDirecte(lot, 'Coûts ' + s.nom, `${s.base}/admin/stt-cout`, s.jeton, v => coutValide(v) && COUT_APPS.filter(a => a.src[0] === s.id && !a.siNonNul).every(a => v.apps[a.app])), erreur: 'coût inconnu'
+      })));
+      afficherDirect(el, lot, lus.map(s => 'Coûts ' + s.nom), coutRender(lus));
     }
 
     // AAAA-MM-JJ décalé de n jours (calcul sur la date seule, à midi UTC : aucun piège d'heure d'été)
@@ -2929,20 +3029,20 @@
         + coutTuile('Production, ce mois', G('production', 'mois'), `aujourd'hui : ${coutDollars(G('production', 'auj').u)} · clés DictoKey et SubWhisper Pro`)
         + coutTuile('Personnel, ce mois', G('personnel', 'mois'), `aujourd'hui : ${coutDollars(G('personnel', 'auj').u)} · clé personnelle`)
         + `</div>`;
+      const alertes = lus.filter(l => !l.data).map(l => `${l.nom} : ${l.erreur}`);
       const coutGroupe = (g, titre) => `<tr class="cout-groupe az-${g}"><td colspan="6">${safeText(titre)}</td></tr>${lignes[g].join('')}`
-        + `<tr class="cout-soustotal"><td><span class="st-nom">Sous-total</span></td>${coutCellules(Object.fromEntries(COUT_COLS.map(([k]) => [k, G(g, k)])))}</tr>`;
+        + (alertes.length ? '' : `<tr class="cout-soustotal"><td><span class="st-nom">Sous-total</span></td>${coutCellules(Object.fromEntries(COUT_COLS.map(([k]) => [k, G(g, k)])))}</tr>`);
       const total = `<tr class="cout-total"><td><span class="st-nom">Total</span></td>`
         + coutCellules(Object.fromEntries(COUT_COLS.map(([k]) => [k, T(k)]))) + '</tr>';
-      const table = `<div class="st-wrap"><table class="st-table cout-table"><thead><tr><th>Application</th><th>Aujourd'hui</th><th>Hier</th><th>Ce mois</th><th>6 mois</th><th>12 mois</th></tr></thead><tbody>${coutGroupe('production', 'Production · clés DictoKey et SubWhisper Pro')}${coutGroupe('personnel', 'Personnel · clé personnelle')}${total}</tbody></table></div>`;
-      const alertes = lus.filter(l => !l.data).map(l => `${l.nom} : ${l.erreur}`);
+      const table = `<div class="st-wrap"><table class="st-table cout-table"><thead><tr><th>Application</th><th>Aujourd'hui</th><th>Hier</th><th>Ce mois</th><th>6 mois</th><th>12 mois</th></tr></thead><tbody>${coutGroupe('production', 'Production · clés DictoKey et SubWhisper Pro')}${coutGroupe('personnel', 'Personnel · clé personnelle')}${alertes.length ? '' : total}</tbody></table></div>`;
       const err = alertes.length ? `<div class="stt-meta stt-err">Lecture impossible — ${safeText(alertes.join(' · '))}${manquantes.length ? ` · absent des totaux : ${safeText(manquantes.join(', '))}` : ''}</div>` : '';
       const notes = [
         'Tarifs officiels : MAI 0,10 $/h (offre de lancement, fin annoncée au 31/12/2026) · Groq 0,04 $/h, 10 s minimum facturées par requête · Gemini 3.5 Transcribe ≈ 0,30 $/h (aux jetons) · MAI via OpenRouter = coût renvoyé par OpenRouter.',
         `Montant souligné en pointillé = inclut une part reconstituée depuis les anciens compteurs${debutComplet ? ` (comptage complet depuis le ${coutFr(debutComplet)} ; avant, seul MAI était compté pour le sous-titrage, Jarvis et SubWhisper Pro, et l'historique DictoKey ne connaît pas le minimum Groq de 10 s)` : ''}.`,
         "Non compté : AssemblyAI (appelé directement avec sa propre clé), la traduction et les résumés IA. Jours = jours de Paris. La facture du fournisseur reste la référence.",
       ];
-      return `<div id="cout-bloc" class="stt-banner cout-bloc"><div class="stt-head"><span class="stt-title">Coût des transcriptions</span><span class="cout-lu">lu en direct à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span></div>`
-        + err + tuiles + tuilesGroupes + table + `<div class="stt-foot">${notes.map(n => safeText(n)).join('<br>')}</div></div>`;
+      return `<div id="cout-bloc" class="stt-banner cout-bloc"><div class="stt-head"><span class="stt-title">Coût des transcriptions</span></div>`
+        + err + (alertes.length ? '' : tuiles + tuilesGroupes) + table + `<div class="stt-foot">${notes.map(n => safeText(n)).join('<br>')}</div></div>`;
     }
 
     // v2.48.0 : protection Azure. Une clé volée ne passe pas par nos passerelles : Azure surveille lui-même son volume,
@@ -2954,30 +3054,34 @@
     async function azLoad() {
       const el = document.getElementById('az-banner');
       if (!el) return;
-      try {
-        const r = await fetch(`${DK_GATEWAY}/admin/azure-etat`, { headers: { Authorization: `Bearer ${getToken(getApp('dk'))}` } });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        el.outerHTML = azRender((await r.json()).ressources || []);
-      } catch (e) {
-        el.outerHTML = `<div id="az-banner" class="stt-banner stt-panne"><div class="stt-head"><span class="stt-title">Protection Azure</span><span class="stt-main">État illisible</span></div><div class="stt-meta">${safeText(String(e.message || e))}</div></div>`;
-      }
+      const lot = direct;
+      const v = await lectureDirecte(lot, 'Azure', `${DK_GATEWAY}/admin/azure-etat`, 'dk', v => liste(v.ressources));
+      const res = v?.ressources || [];
+      const inconnu = !!v?.inconnu || !res.length || res.some(x => !azConnu(x));
+      if (inconnu) lot.Azure.ok = false;
+      afficherDirect(el, lot, ['Azure'], azRender(res, inconnu));
     }
-    function azRender(res) {
+    function azConnu(x) {
+      return ['ok','coupe','alerte'].includes(x.niveau) && !!x.at && Number.isFinite(new Date(x.at).getTime());
+    }
+    function azRender(res, inconnu) {
       const coupees = res.filter(x => x.niveau === 'coupe');
       const ligne = x => {
-        const etat = x.niveau === 'coupe' ? `<span class="stt-pill p-ko">🛑 Coupé le ${sttHeure(x.at)}</span>`
+        const etat = !azConnu(x) ? '<span class="stt-pill p-ko">État inconnu</span>'
+          : x.niveau === 'alerte' ? `<span class="stt-pill p-ko">Alerte le ${sttHeure(x.at)}</span>`
+          : x.niveau === 'coupe' ? `<span class="stt-pill p-ko">🛑 Coupé le ${sttHeure(x.at)}</span>`
           : `<span class="stt-pill p-mai">● Protégé</span>`;
         const bouton = x.niveau === 'coupe' ? `<button type="button" class="stt-btn" data-az-res="${safeText(x.nom)}">Rouvrir</button>` : '';
-        const note = x.niveau === 'alerte' ? `<span class="stt-meta">dernière alerte de volume le ${sttHeure(x.at)}</span>` : '';
-        return `<div class="stt-row"><span class="stt-plat">${safeText(x.app)}</span>${etat}${bouton}${note}</div>`;
+        return `<div class="stt-row"><span class="stt-plat">${safeText(x.app)}</span>${etat}${bouton}</div>`;
       };
       const groupe = (g, titre) => {
         const l = res.filter(x => x.groupe === g);
         return l.length ? `<div class="az-groupe az-${g}">${safeText(titre)}</div>${l.map(ligne).join('')}` : '';
       };
-      const lignes = groupe('production', 'Production · compte Azure se7en') + groupe('personnel', 'Personnel · compte Azure séparé');
+      const lignes = groupe('production', 'Production · compte Azure se7en') + groupe('personnel', 'Personnel · compte Azure séparé') + res.filter(x => !['production','personnel'].includes(x.groupe)).map(ligne).join('');
       const conseil = coupees.length ? `<div class="stt-meta stt-err">Ces utilisateurs n'ont plus de transcription. Volume normal : Rouvrir. Sinon, change d'abord la clé dans Azure.</div>` : '';
-      return `<div id="az-banner" class="stt-banner ${coupees.length ? 'stt-panne' : 'stt-mai'}"><div class="stt-head"><span class="stt-title">Protection Azure</span><span class="stt-main">${coupees.length ? `🛑 ${coupees.length} ressource(s) coupée(s)` : '● Armée'}</span></div>${lignes}${conseil}`
+      const alerte = res.some(x => x.niveau === 'alerte');
+      return `<div id="az-banner" class="stt-banner ${coupees.length || inconnu || alerte ? 'stt-panne' : 'stt-mai'}"><div class="stt-head"><span class="stt-title">Protection Azure</span><span class="stt-main">${coupees.length ? `🛑 ${coupees.length} ressource(s) coupée(s)` : inconnu ? 'État inconnu' : alerte ? 'Alerte' : '● Armée'}</span></div>${lignes}${conseil}`
         + `<div class="stt-foot">Azure compte le volume reçu, même d'une clé volée. Alerte Telegram, puis coupure automatique. DictoKey : 800 Mo puis 1,5 Go par heure, ou 500 puis 1 000 appels. SubWhisper Pro : 1 puis 3 Go, ou 500 puis 1 000 appels. Personnel : 2 puis 4 Go, ou 300 puis 600 appels.</div></div>`;
     }
     document.addEventListener('click', async (ev) => {
@@ -3000,18 +3104,11 @@
 
     async function stLoad(id = 'st') {
       const src = ST_SOURCES[id];
-      if (!document.getElementById(src.banniere)) return;
-      const tok = getToken(getApp(src.jeton));
-      let etat = null, erreur = null;
-      if (!tok) erreur = 'jeton absent (il est injecté par dash.se7enai.com — page ouverte hors du domaine protégé ?)';
-      else {
-        try {
-          const r = await fetch(`${src.base}/admin/stt-engine?app=${src.app}`, { headers: { Authorization: `Bearer ${tok}` }, cache: 'no-store' });
-          if (!r.ok) erreur = `HTTP ${r.status}`; else etat = await r.json();
-        } catch (e) { erreur = e.message || 'réseau'; }
-      }
-      const el = document.getElementById(src.banniere);
-      if (el) el.outerHTML = stRender(id, etat, erreur);
+      const el = document.getElementById(src.banniere), lot = direct;
+      if (!el) return;
+      const etat = await lectureDirecte(lot, src.app, `${src.base}/admin/stt-engine?app=${src.app}`, src.jeton,
+        v => moteurValide(v) && liste(v.moteurs));
+      afficherDirect(el, lot, [src.app], stRender(id, etat, 'État inconnu'));
     }
 
     function stRender(id, s, erreur) {
@@ -3193,9 +3290,10 @@
     function dkChannels(a, visit, click) {
       const at = a?.attribution_v2617;
       const totals = a?.d28;
-      const site = visit?.total != null && click?.total != null
-        ? dkRow('Clics / visites', `${click.total} / ${visit.total} · ${acqPct(click.total, visit.total)}`)
-          + Object.entries(click.by_btn_all || {}).map(([k,v]) => dkRow(k,v)).join('') : DK_NA;
+      const site = dkRow('Clics / visites', visit && click
+        ? `${click.total} / ${visit.total} · ${acqPct(click.total, visit.total)}`
+        : `${click?.total ?? 'inconnu'} / ${visit?.total ?? 'inconnu'}`)
+        + (click?.by_btn_all ? Object.entries(click.by_btn_all).map(([k,v]) => dkRow(k,v)).join('') : dkRow('Détail clics','inconnu'));
       return '<p class="acq-when">Les installations, réponses et clics mesurent des actions différentes. Ne pas les additionner.</p>'
         + dkGrid(dkCard('Attribution install · 28 j', dkRows(at?.install_source, r => r.source, 'users')
             + dkSub('Contenus') + dkRows(at?.install_content, r => r.content, 'users')),
@@ -3208,12 +3306,19 @@
           dkCard('Sources des sessions', dkRows(a?.acquisition_channels, r => r.channel, 'sessions')));
     }
 
+    const quotaJour = e => Number(e?.status) === 429 && ['daily_limit','daily_limit_exceeded','daily_limit_reached'].includes(String(e.code || e.error || '').toLowerCase());
+
     async function dkIncident(mon) {
       const host = document.getElementById('dk-incident');
       if (!host) return;
-      const engine = await dkRead('stt-engine');
+      const lot = direct;
+      const engine = await lectureDirecte(lot, 'Moteur Android', `${DK_GATEWAY}/admin/stt-engine`, 'dk', moteurValide);
       if (!host.isConnected) return;
-      const timestamps = [engine?.last_error?.ts, ...(mon.errors?.recent || []).filter(e => e.endpoint === 'transcribe').map(e => e.ts)];
+      actualiserBandeau();
+      const incidents = [engine?.last_error, ...mon.errors.recent.filter(e => e.endpoint === 'transcribe')].filter(Boolean);
+      const quotas = incidents.filter(quotaJour);
+      if (quotas.length) host.insertAdjacentHTML('afterend', `<p class="acq-when">Quota · limite du jour · ${safeText(sttHeure(quotas[0].ts))}</p>`);
+      const timestamps = incidents.filter(e => !quotaJour(e)).map(e => e.ts);
       const now = Date.now();
       const last = Math.max(...timestamps.map(t => Date.parse(t)).filter(t => t <= now));
       const remaining = last + 30 * 60000 - now;
@@ -3264,14 +3369,15 @@
       }
 
       // --- Infra : erreurs (conditionnel) + coûts
-      const errHtml = (mon.errors && mon.errors.total > 0)
+      const erreurs = mon.errors.recent.filter(e => !quotaJour(e));
+      const errHtml = erreurs.length
         ? `<div class="acq-sub">Erreurs récentes</div><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Endpoint</th><th>Message</th></tr></thead><tbody>`
-          + (mon.errors.recent || []).map(e => `<tr><td>${safeText(dkFmtDateTime(e.date || e.timestamp || e.ts))}</td><td>${safeText(e.endpoint || '—')}</td><td>${safeText(e.message || e.error || (e.status ? 'HTTP ' + e.status : '—'))}</td></tr>`).join('')
+          + erreurs.map(e => `<tr><td>${safeText(dkFmtDateTime(e.date || e.timestamp || e.ts))}</td><td>${safeText(e.endpoint || '—')}</td><td>${safeText(e.message || e.error || (e.status ? 'HTTP ' + e.status : '—'))}</td></tr>`).join('')
           + `</tbody></table></div><div class="acq-sub dk-sub2">Coûts estimés ce mois</div>` : `<div class="acq-sub">Coûts estimés ce mois</div>`;
       const cm = dkCoutMois(payload);
-      const cost = stats?.stats?.estimated_cost_month
+      const cost = cm.total !== null
         ? KpiTile('Coût du mois', dollarsFr(cm.total), `Dictées ${dollarsFr(cm.dictees)} (${cm.repli ? 'estimation' : 'par moteur'}) · LLM ${dollarsFr(cm.llm)} · traduction ${dollarsFr(cm.trad)}`)
-        : DK_NA;
+        : 'Coût inconnu';
 
       const latSummary = mon.latency?.summary || {};
       const latEps = Object.keys(latSummary);
@@ -3759,8 +3865,8 @@
             : 'appareils DictoKey · semaine de bienvenue inactive')
         : '';
 
-      const coutVal = (p.dk && p.dk.cout !== null) ? dollarsFr(p.dk.cout) : dash;
-      const coutNote = p.dk ? `DictoKey Android · dictées au coût réel par moteur + LLM + traduction${p.dk.coutRepli ? ' (repli : ancienne estimation)' : ''} · détail : Moteurs & coûts` : '';
+      const coutVal = (p.dk && p.dk.cout !== null) ? dollarsFr(p.dk.cout) : 'inconnu';
+      const coutNote = p.dk ? 'DictoKey Android · dictées au coût réel par moteur + LLM + traduction · détail : Moteurs & coûts' : '';
 
       const vide = !p.dk && !p.swp && !p.dkpc;
       const hero = `<div class="kpi-grid">`
@@ -3771,6 +3877,8 @@
         + `</div>`;
 
       // ── À surveiller (juste sous les chiffres clés) ──
+      const manque = absentes(couverture('home'));
+      if (manque.length) alerts.unshift({level: 'attention', title: 'État incomplet', message: manque.join(', ')});
       const alertList = alerts.length
         ? alerts.map(a => Alert(a.level, a.title, a.message)).join('')
         : (vide
@@ -3778,7 +3886,7 @@
             : Alert('ok', 'Rien à signaler', 'Alertes calculées sur les données chargées à l’instant.'));
 
       // ── Produits : une ligne chacun ──
-      const visAuj = k => (acq && acq[k] && acq[k].visit) ? acqInt(acq[k].visit.today) : null;
+      const visAuj = k => (acq && acq[k] && acq[k].visit) ? acqInt(acq[k].visit.today) : 'inconnu';
       const num = (v, sous) => `<span class="hr-num">${v === null || v === undefined ? dash : safeText(String(v))}${sous ? `<small>${safeText(sous)}</small>` : ''}</span>`;
       const ligne = (route, couleur, nom, tag, c1, c2, c3, c4, repos) =>
         `<a class="home-row${repos ? ' repos' : ''}" href="#${route}" style="--hr-color:${couleur}"><span class="hr-name"><i></i>${safeText(nom)}${tag ? ` <em>${safeText(tag)}</em>` : ''}</span>${c1}${c2}<span class="hr-hide">${c3}</span><span class="hr-hide">${c4}</span><span class="hr-chev">›</span></a>`;
@@ -3798,7 +3906,7 @@
         ligne('sv', 'var(--sv)', 'StoryVoice', 'repos',
           num(p.sv ? p.sv.real : null, 'clients'), num(null), num(visAuj('sv')), num(null), true),
         ligne('acq', 'var(--ondine)', 'Ondine', 'gratuit',
-          num((dlReal && dlReal.ok) ? dlReal.publicTotal : null, 'téléch.'), num(null, 'gratuit'), num(visAuj('se7'), 'hub'),
+          num((dlReal && dlReal.ok) ? dlReal.publicTotal : 'inconnu', 'téléch.'), num(null, 'gratuit'), num(visAuj('se7'), 'hub'),
           (dlReal && dlReal.ok)
             ? `<span class="hr-num ${dlDelta && dlDelta.delta > 0 ? 'hr-up' : 'hr-flat'}">${dlDelta ? `${dlDelta.delta >= 0 ? '+' : ''}${dlDelta.delta}` : safeText(String(dlReal.publicTotal))}<small>${dlDelta ? `téléch. depuis le ${safeText(fmtJM(dlDelta.since))}` : 'téléchargements'}</small></span>`
             : num(null))
@@ -4166,7 +4274,7 @@
       let content;
       if (app.auth === 'token' && !getToken(app)) content = TokenGate(app);
       else if (err && /401/.test(err)) content = TokenGate(app, 'Session expirée ou token invalide (401). Colle un token valide.');
-      else if (err) content = EmptyState(app.name, `Échec du chargement : ${err}`);
+      else if (err) content = EmptyState(app.name, `État inconnu · échec du chargement : ${err}`);
       else if (app.key === 'home') content = renderHome(data);
       else if (app.key === 'liens') content = renderLiensView(data);
       else if (app.key === 'acq') content = renderAcq(data);
@@ -4181,7 +4289,11 @@
       // UN SEUL bouton « Actualiser », partout (demande Quang 16/07) : la fresh-bar juste en dessous EST
       // un bouton cliquable en entier, et elle porte le contexte (statut + date + âge). Le bouton du header
       // était un doublon strict, au même endroit à l'écran — il ne disait rien de plus.
-      if (app.key === 'st' && !err) state.loadedAt.set('st', new Date());   // v2.58.1 : chaque affichage = lecture en direct
+      direct = {};
+      if (app.key === 'st') {
+        for (const nom of [...STT_SOURCES.map(s => s.nom), ...Object.values(ST_SOURCES).map(s => s.app),
+          'Azure', ...COUT_SOURCES.map(s => 'Coûts ' + s.nom)]) direct[nom] = {};
+      } else if (app.key === 'dk' && data.mon) direct['Moteur Android'] = {};
       document.getElementById('view-root').innerHTML = `<div class="page-head"><div><h1>${safeText(app.name)} <span class="view-badge">${VERSION}</span></h1><p>${safeText(app.subtitle)}</p></div></div>${FreshBar(app)}${content}`;
       if (app.key === 'dk' && !err && getToken(app)) { dkMountCharts(data); if (data?.mon) dkIncident(data.mon); }   // après innerHTML : les canvas doivent exister
     }
@@ -4251,14 +4363,13 @@
       const coupure = setTimeout(() => { tropLong = true; ctl.abort(); }, ATTENTE_MAX_MS);
       try {
         const data = await fetchApp(cfg, ctl.signal);
-        state.cache.set(cfg.key, data); state.loadedAt.set(cfg.key, new Date()); state.error.delete(cfg.key); echecAuto.delete(cfg.key);
-        persistCache(cfg.key, data);   // v2.58.0 : l'accueil aussi (ouverture instantanée, puis mise à jour)
+        if (ctl.signal.aborted) throw new DOMException('Annulé', 'AbortError');
+        if (cfg.key !== 'st') enregistrer(cfg.key, data);
       }
       catch (error) {
         if (tropLong) error = new Error(`passerelle trop lente (aucune réponse en ${ATTENTE_MAX_MS / 1000} s)`);
         if (error.name !== 'AbortError') {
-          if (silencieux) echecAuto.set(cfg.key, error.message || String(error));   // on garde les chiffres affichés
-          else state.error.set(cfg.key, error.message || String(error));
+          echecLecture(cfg.key, error.message || String(error));
         }
       }
       finally {
@@ -4298,7 +4409,7 @@
       if (autoBtn) {
         try { localStorage.setItem(AUTO_LS, autoActif() ? '0' : '1'); } catch (e) {}
         majInterrupteurs();
-        const fb = document.querySelector('.freshbar'); if (fb && state.activeKey) fb.outerHTML = FreshBar(getApp(state.activeKey));
+        if (state.activeKey) actualiserBandeau();
         autoVerifier();
         return;
       }
