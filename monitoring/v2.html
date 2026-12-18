@@ -694,7 +694,7 @@ async function chargerInfra(k,lot){
 const compte=n=>Number.isSafeInteger(n)&&n>=0
 function champ(k,v,valider){
   const r=infra[k]
-  const raison=r.raison||(v==null?absent:valider(v)?'':echec(r.at))
+  const raison=r.raison||(v===undefined?absent:valider(v)?'':echec(r.at))
   return {raison,v:raison?null:v}
 }
 function champs(){
@@ -720,7 +720,7 @@ function evenement(e){
   const code=String(e.cause||e.code||e.error||'').toLowerCase()
   const amont=e.provider||e.fournisseur||['provider','upstream','fournisseur'].includes(e.source)||
     ['mai2','groq','fournisseur'].includes(e.origine)||code==='quota'
-  if(!amont&&(quotaJour(e)||internes.includes(code)||e.origine==='interne'||
+  if(internes.includes(code)||e.origine==='interne'||!amont&&(quotaJour(e)||
     /^(daily|minute|per_minute)_limit(_exceeded|_reached)?$/.test(code)))return null
   const cause=({reseau:'réseau',http:'HTTP',reponse_inexploitable:'réponse inexploitable',
     passerelle:'passerelle',quota:'quota fournisseur'})[code]
@@ -767,9 +767,10 @@ function ressources(az){
   return [...noms].map(nom=>{
     const matches=rows.filter(r=>r.nom===nom)
     const r=matches[0]
-    if(matches.length!==1||!dateValide(r.at)||Date.parse(r.at)>infra.az.at||
-       !['production','personnel'].includes(r.groupe)||typeof r.app!=='string'||!r.app.trim()||
-       !['coupe','alerte','ok'].includes(r.niveau))return {nom,niveau:'inconnu'}
+    if(matches.length!==1||!['production','personnel'].includes(r.groupe)||
+       typeof r.app!=='string'||!r.app.trim())return {nom,niveau:'inconnu'}
+    if(!dateValide(r.at)||Date.parse(r.at)>infra.az.at||!['coupe','alerte','ok'].includes(r.niveau))
+      return {nom,groupe:r.groupe,app:r.app,niveau:'inconnu'}
     return r
   })
 }
@@ -781,22 +782,20 @@ function azure(az){
   const bilan=az.raison||(az.v.length?'':'aucune ressource fournie · ')+(n?
     (n===1?'1 état inconnu':n+' états inconnus'):rows.filter(r=>r.niveau!=='inconnu').length+' états datés')
   const conseil='Vérifier l’origine du volume avant de rouvrir. Remplacer la clé si l’usage est suspect.'
-  const incidents=rows.map(r=>{
+  function incidentAzure(r){
     const quand=date(r.at)+' Paris'
     if(r.niveau==='alerte')return `<div class="incident">Azure · Alerte le ${quand} · ${identite(r)}. Vérifier l’origine du volume.</div>`
-    if(r.niveau!=='coupe')return ''
     return `<div class="incident">Azure · Coupure le ${quand} · ${identite(r)}<br>
       Seules les routes dépendantes sont concernées. ${conseil}<br>
       ${confirmation===r?`Rouvrir ${identite(r)} ? La dépense peut reprendre.<br>
         <button data-az="annuler">Annuler</button> <button data-az="confirmer">Confirmer la réouverture</button>`:
         `<button data-az="ouvrir" data-res="${safeText(r.nom)}">Rouvrir</button>`}</div>`
-  })
-  const tete=incidents.filter((_,i)=>rows[i].niveau==='coupe').join('')+
-    incidents.filter((_,i)=>rows[i].niveau==='alerte').join('')
+  }
+  const tete=['coupe','alerte'].map(niveau=>rows.filter(r=>r.niveau===niveau).map(incidentAzure).join('')).join('')
   const detail=az.raison||rows.filter(r=>r.niveau==='ok').map(r=>identite(r)+' · dernier état OK le '+date(r.at)+' Paris').join('<br>')||
     (az.v.length?'États signalés en tête':'aucune ressource fournie')
   const note='Azure · '+bilan+' · surveillance Azure non prouvée'+
-    (n&&!az.raison?'<br>Vérifier la surveillance · '+inconnus.map(r=>safeText(r.nom)).join(', '):'')
+    (n&&!az.raison?'<br>Vérifier la surveillance · '+inconnus.map(r=>r.app?identite(r):safeText(r.nom)).join('<br>'):'')
   return {tete,detail,note}
 }
 async function reouverture(b){
@@ -859,7 +858,7 @@ function render(){
     <div id="alertes" style="overflow-wrap:anywhere">${retour?`<p role="status">${retour}</p>`:''}${az.tete}${diag.alerte}</div>
     <h2>Passerelles et coupe-circuits</h2>
     <div id="states">${lectures.map(ligne).join('')}</div>
-    <div id="infoAzure"><p class="note" style="margin-top:12px">${az.note}</p>
+    <div id="infoAzure" style="overflow-wrap:anywhere"><p class="note" style="margin-top:12px">${az.note}</p>
     <p class="note">coût inconnu / non couvert</p></div>
     <h2>Moteurs</h2>
     <p class="note" style="margin-bottom:10px">DictoKey · ${!dk[0]?'choix Android inconnu':!dk[1]?'choix PC inconnu':dk[0]===dk[1]?'choix commun':'choix mixtes'} · Bascule manuelle</p>
