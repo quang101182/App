@@ -392,7 +392,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.5.0</p>
+<p class="note version">v2-1.5.1</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -723,7 +723,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.5.0'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.5.1'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1083,13 +1083,14 @@ function estimationsAndroid(b,j){
  const m=b?.mois?.[j.slice(0,7)]
  const valide=m?.au===j&&['complete','partielle'].includes(m.etat)&&dateJour(b.date_constantes)
  const prix=x=>Number.isFinite(x)&&x>=0
- const usd=x=>x.toLocaleString('fr-FR',{maximumFractionDigits:8})+' $'
+ const usd=x=>(x===0?'0':x<.01?'< 0,01':x.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}))+' $'   // pilote 18/12 21:10 : même règle que le bloc Coûts
+ const prixAppel=x=>x.toLocaleString('fr-FR',{maximumSignificantDigits:3})+' $'   // prix unitaire : un tarif garde sa précision
  const connu=f=>valide&&f?.disponible===true&&prix(f.usd)&&prix(f.usd_par_appel)&&entier(f.succes)
  const t=m?.au===j?m.total_android:null
  const raison=typeof t?.raison==='string'&&t.raison?safeText(t.raison):sansRaison
  const complet=t?.complet===true&&prix(t.usd)&&m.etat==='complete'&&connu(m.mobile?.llm)&&connu(m.mobile?.traduction)
  const famille=(titre,f)=>`<div>${titre}${connu(f)?
-   `<b>${usd(f.usd)} estimé</b><small>${f.succes} succès · ${usd(f.usd_par_appel)} par appel</small>`:
+   `<b>${usd(f.usd)} estimé</b><small>${f.succes} succès · ${prixAppel(f.usd_par_appel)} par appel</small>`:
    `<b>Indisponible</b><small>${sansRaison}</small>`}</div>`
  return `<section id="estimations"><h3>DictoKey Android · mois en cours</h3>
  <small>Constantes du ${jourFr(b?.date_constantes)}${valide&&m.etat==='partielle'?' · estimations partielles':''}</small>
@@ -1126,7 +1127,7 @@ function latences(b,j){
      points[i]=g
    }
  }
- const sec=ms=>ms>0&&ms<.001?'&lt; 0,000001 s':(ms/1000).toLocaleString('fr-FR',{maximumFractionDigits:6})+' s'
+ const sec=ms=>ms>0&&ms<10?'&lt; 0,01 s':(ms/1000).toLocaleString('fr-FR',{maximumFractionDigits:2})+' s'
  const histogramme=g=>seuils&&g.p95_ms!==null&&Array.isArray(g.histogramme)&&g.histogramme.length===bornes.length+1&&
    g.histogramme.every(entier)&&g.histogramme.reduce((a,x)=>a+x,0)===g.n
  function tranche(lot,n){
@@ -1338,7 +1339,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.5.0'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.5.1'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1684,7 +1685,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.5.0'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.5.1'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2278,7 +2279,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.5.0'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.5.1'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2496,7 +2497,7 @@ function comptesLiens(src){
 
 async function ouvrirLiens(){
  const main=$('#liens')
- main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.5.0</small></header><div role="status">Lecture de la liste…</div>'
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.5.1</small></header><div role="status">Lecture de la liste…</div>'
  const vue=main.lastElementChild
  try{
    const r=await fetch('data/liens.json',{cache:'no-store'})

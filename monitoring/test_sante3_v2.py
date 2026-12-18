@@ -63,7 +63,7 @@ def run(browser, w, h, html=HTML, shots=None):
     assert not loc('#latences').evaluate('e=>e.open')
     loc('#latences summary').click()
     geometry(b.p)
-    assert all(x in est for x in ('0,182573 $', '0,000573 $', '0,002 $', '0,001 $ par appel', '18/12/2026'))
+    assert all(x in est for x in ('0,18 $', '< 0,01 $', '0,001 $ par appel', '18/12/2026'))
     series = loc('.serie').first
     assert '1,8 s · n = 10' in series.inner_text() and 'Max 9 s · P95 · [5 s – 10 s[' in series.inner_text()
     assert series.locator('.mesure').nth(2).inner_text() == '14/12 · mesure absente', 'absence'
@@ -106,8 +106,8 @@ def run(browser, w, h, html=HTML, shots=None):
     full['estimations']['mois']['2026-12']['total_android']['usd'] = .432173
     costs['Android'] = full
     est, _ = read()
-    assert '0,432173 $' in est and '7/7 mesurés' in series.inner_text()
-    assert '1,225 s · n = 20' in series.inner_text() and 'Max 15 s · P95 · [0,5 s – 0,8 s[' in series.inner_text()
+    assert '0,43 $' in est and '7/7 mesurés' in series.inner_text()
+    assert '1,23 s · n = 20' in series.inner_text() and 'Max 15 s · P95 · [0,5 s – 0,8 s[' in series.inner_text()
     assert series.locator('line').count() == 6
     assert len(b.calls) == 77
     if shots is not None and w != 884:
