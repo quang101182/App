@@ -130,7 +130,7 @@ for (const app of ['soustitrage','jarvis']) {
   assert.equal(rep[0], 200);
   assert.equal(JSON.parse(rep[1]).engine, 'mai2');
 }
-assert.equal(JSON.parse((await (await banc()).route('/health', {}, 'GET'))[1]).version, '1.79');
+assert.equal(JSON.parse((await (await banc()).route('/health', {}, 'GET'))[1]).version, '1.80');
 
 async function verifier(path, moteur, { headers = {}, refus, categorie, prep, code = statut,
   issue = 'succes', plateforme = path === mai ? 'soustitrage' : 'autre', attribution = 'defaut' } = {}) {

@@ -45,12 +45,13 @@
 
 import { APPS_STT, MAI_CLES, estPanneMai, compterSecondes, appDemandee, lireMoteur, etatMoteur, basculer, noterPanne, alerterPanne, cibleMai }
   from './stt_moteur.js';   // v1.64 : interrupteur de moteur de transcription par app + relais MAI
-import { lireSante, suivre } from './stt_sante.js';
-import { compterCout, coutGemini, moteurGroq, dureeWav, lireCouts } from './stt_cout.js';   // v1.75 (P8) : coût des transcriptions
+import { lireSante, suivre, texteExploitable } from './stt_sante.js';
+import { compterCout, coutGemini, moteurGroq, dureeWav, jourParis, lireCouts } from './stt_cout.js';   // v1.75 (P8) : coût des transcriptions
 
 // v1.50 — route /api/glm → z.ai (Zhipu GLM, OpenAI-compatible). Cerveau swappable Jarvis (glm-4-plus).
 const SCOPED_EL_MAX = 4000;   // v1.78 (17/12) : 1500 -> 4000 requetes/jour (2 fabrications Gemini en parallele : Obon complet + 3 armees, 592 pieces)
-const VERSION = '1.79';   // 1.79 (18/12/2026) : santé des transcriptions par app et moteur, garde non prise en charge dans GET /admin/stt-engine.
+const VERSION = '1.80';   // 1.80 (18/12/2026) : provenance et couverture des coûts STT par jour de Paris.
+                           // 1.79 (18/12/2026) : santé des transcriptions par app et moteur, garde non prise en charge dans GET /admin/stt-engine.
                          // 1.78 (17/12/2026) : plafond du jeton ElevenLabs restreint 1500 -> 4000 requetes/jour. 1.77 (17/12/2026) : jeton RESTREINT a ElevenLabs (secret ELEVENLABS_SCOPED_SECRET) pour l'executant Gemini -- valable sur /api/elevenlabs/* SEULEMENT, plafond SCOPED_EL_MAX requetes par jour (Paris) en KV, refuse partout ailleurs (il n'est pas dans wsSecrets). Le borner limite la perte s'il fuyait chez Google. 1.76 (09/11) : POST /api/fal-queue -- file d'attente fal (deposer une demande, lire son etat / son resultat) pour les generations longues (video) que fal.run synchrone perdait en 524 au bout de 100 s ; /api/fal inchangee. 1.75 (06/10) : cout des transcriptions par app et par moteur (P8) -- un evenement KV par transcription (aucune perte en parallele), jours clos consolides, GET /admin/stt-cout lu par le dashboard (onglet Moteurs). Routes generiques /api/groq|openai|openrouter|gemini comptees quand elles transcrivent ; app = X-Stt-App > origine whisper.se7enai.com > autre. Module src/stt_cout.js (copie identique dans les 4 passerelles). 1.74 (05/10) : 1.74 (05/10) : cles d'API en cache memoire 60 s par isolat + lectures KV > 1 s tracees ('#kv-lent') -- GROQ_KEY a 5 s au datacenter CDG. 1.73 (05/10) : /config liste les NOMS de cles (1 list au lieu de 17 lectures) -- key:GROQ_KEY se lisait en 5,08 s au datacenter CDG ; journal de mesure 1.71-1.72 retire. 1.72 (05/10) : [config-timing] detaille chaque lecture lente et chaque test YouTube. 1.71 (05/10) : journal [config-timing] (auth / config / colo) pour la lenteur mobile. 1.70 (05/10) : /config rapide (lectures KV en parallele, test YouTube borne a 1,5 s, t_ms dans la reponse) -- 5,1 s depuis le reseau mobile faisait passer la LED GWY de SubWhisper au rouge. 1.69 (05/10) : alerte panne MAI seulement a la 2e panne en < 10 min (un 520 isole rattrape par le reessai alertait pour rien). 1.68 (03/10) : app `jarvis` (menu restreint MAI / Groq, defaut Groq) dans l'interrupteur du dashboard ; X-Stt-App: jarvis impute ses pannes et ses secondes a part. 1.67 (03/10) : secondes MAI facturees comptees par app (jour + mois), lues au dashboard. 1.66 (03/10) : seuls 5xx/401/403/429/reseau comptent comme panne MAI (un 400 = la requete, pas MAI). 1.65 (03/10) : /admin/stt-engine accepte aussi DASH_STT_TOKEN (jeton du dashboard, limite a cette route). 1.64 (03/10) : MAI-Transcribe-2 pour le sous-titrage -- POST /api/mai (relais Azure, compteur 60/min), GET /api/stt-engine?app=, GET|POST /admin/stt-engine?app= (interrupteur PAR APP pilote au dashboard), alerte Telegram <= 1/h sur panne MAI, AUCUNE bascule auto. Module src/stt_moteur.js.
 //    // 1.63 (27/09) : retrait de la route DELETE ElevenLabs de la 1.62 -- inutile (voix de la bibliotheque utilisables sans ajout)
 // v1.59 (21/09/2026) — runSoldeWatch : sondes de SOLDE pour deepseek, moonshot-kimi, runpod, piapi
@@ -146,6 +147,11 @@ export default {
   // Coupe tout pod ltx-gs RUNNING dont le heartbeat est perime (proxy mort / PC en veille).
   // Independant du PC de Quang -> protege meme app fermee / PC eteint.
   async scheduled(event, env, ctx) {
+    // Le réveil existant passe toutes les 2 min. Une seule clôture à 08 h UTC.
+    const t = new Date(event.scheduledTime);
+    if (t.getUTCHours() === 8 && t.getUTCMinutes() === 0) {
+      ctx.waitUntil(bilanCouts(env.GATEWAY_KV).catch(() => console.error('[cron] clôture STT indisponible')));
+    }
     ctx.waitUntil(runLtxReaper(env).catch(e => console.error('[ltx-reaper] scheduled error', e)));
     ctx.waitUntil(runCostWatch(env).catch(e => console.error('[cost-watch] scheduled error', e)));
     ctx.waitUntil(runSoldeWatch(env, { dryRun: env.SOLDES_DRYRUN === '1' })
@@ -337,7 +343,7 @@ async function handleFetch(request, env, ctx, trace) {
         const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
         const rlErr = await checkRateLimit(env, ctx, 'adm', ip, RL_ADMIN_MAX);
         if (rlErr) return rlErr;
-        return jsonResponse(await lireCouts(env.GATEWAY_KV, APPS_COUT), 200, { 'Cache-Control': 'no-store' });
+        return jsonResponse(await bilanCouts(env.GATEWAY_KV), 200, { 'Cache-Control': 'no-store' });
       }
 
       // ── LTX heartbeat (auth WORKER_SECRET, PAS de rate limit) ───────────────
@@ -823,6 +829,25 @@ async function proxyAzure(request, env, parsedUrl) {
  * Panne (HTTP non 2xx ou reseau) : compteur + derniere erreur + alerte Telegram <= 1/h (des la 2e panne en < 10 min) avec le lien du
  * dashboard. AUCUNE bascule automatique (decision Quang 03/10, comme DictoKey) : l'app recoit l'erreur.
  */
+function daterCout(trace) {
+  try {
+    trace.instant = Date.now();
+    trace.jour = jourParis(0, trace.instant);
+  } catch {}
+}
+
+async function coutStt(kv, app, trace, j, moteur, sec, { wav, inconnu, usd, fournisseur } = {}) {
+  try {
+    if (trace.initial !== 200) return;
+    const duree = sec > 0 ? (wav ? 'wav' : 'mesuree') : 'absente';
+    await compterCout(kv, app, moteur, sec, usd, trace.instant, {
+      producteur: 'principale', jour: trace.jour, duree,
+      source_prix: fournisseur ? 'fournisseur' : sec > 0 && moteur !== 'openrouter' ? 'bareme' : 'aucun',
+      sans_texte: !texteExploitable(trace.moteur, j), modele_inconnu: !!inconnu,
+    });
+  } catch {}
+}
+
 async function proxyMai(request, env, ctx, trace) {
   let apiKey = null;
   for (const nom of MAI_CLES) { apiKey = await resolveKey(env, nom); if (apiKey) break; }
@@ -852,11 +877,14 @@ async function proxyMai(request, env, ctx, trace) {
     // v1.67 (P5.3) : secondes facturees, lues dans la reponse (pas devinees depuis la taille du fichier)
     // v1.75 (P8) : + coût par app et par moteur (événement unique par transcription, voir stt_cout.js)
     const copie = res.clone();
+    daterCout(trace);
     trace.lecture = copie.json();
-    ctx.waitUntil(trace.lecture.then((j) => Promise.all([
-      compterSecondes(env.GATEWAY_KV, app, j && j.durationMilliseconds),
-      compterCout(env.GATEWAY_KV, app, 'mai2', (Number(j && j.durationMilliseconds) || 0) / 1000),
-    ])).catch(() => {}));
+    try {
+      ctx.waitUntil(trace.lecture.then((j) => Promise.all([
+        compterSecondes(env.GATEWAY_KV, app, j && j.durationMilliseconds),
+        coutStt(env.GATEWAY_KV, trace.plateforme, trace, j, 'mai2', Number(j?.durationMilliseconds) / 1000),
+      ]), () => coutStt(env.GATEWAY_KV, trace.plateforme, trace, null, 'mai2', 0)).catch(() => {}));
+    } catch {}
   }
   return res;
 }
@@ -868,9 +896,72 @@ async function proxyMai(request, env, ctx, trace) {
 const ORIGINES_STT = { 'https://whisper.se7enai.com': 'soustitrage' };
 export const APPS_COUT = ['soustitrage', 'jarvis', 'autre'];
 
+// B1 ne distingue pas les interactions texte des interactions audio. Retirer
+// Gemini du rapprochement, puis réintégrer ses montants dans le même cj et
+// dans la réponse. Une seule lecture paginée, aucune copie des événements.
+async function bilanCouts(kv) {
+  const maintenant = Date.now();
+  const audio = new Map(), figes = new Set(), aConsolider = new Map();
+  const definitifAvant = jourParis(0, maintenant - 7200000);
+  const vue = {
+    get: k => kv.get(k),
+    async put(cle, valeur, opts) {
+      // Ne jamais figer un cj intermédiaire dépourvu de son montant Gemini.
+      if (audio.has(cle)) aConsolider.set(cle, opts.metadata);
+      else await kv.put(cle, valeur, opts);
+    },
+    async list(opts) {
+      const page = await kv.list(opts);
+      if (opts.prefix.startsWith('cj:')) {
+        for (const { name, metadata } of page.keys) {
+          const jour = name.split(':')[2];
+          if (metadata?.t && jourParis(0, metadata.t - 7200000) > jour) figes.add(name);
+        }
+      }
+      if (!opts.prefix.startsWith('ce:')) return page;
+      const keys = page.keys.filter(({ name, metadata: m }) => {
+        if (m?.m !== 'gemini' || (m.producteur && m.producteur !== 'principale')) return true;
+        const [, app, jour] = name.split(':');
+        const cle = 'cj:' + app + ':' + jour;
+        if (figes.has(cle)) return true;
+        const g = audio.get(cle) || { s: 0, u: 0, n: 0 };
+        g.s += m.s; g.u += m.u; g.n++;
+        audio.set(cle, g);
+        return false;
+      });
+      return { ...page, keys };
+    },
+  };
+  const resultat = await lireCouts(vue, APPS_COUT, maintenant, {
+    producteurs: Object.fromEntries(APPS_COUT.map(app => [app, 'principale'])),
+    appSante: e => e.plateforme,
+    facturable: e => !!e.moteur && e.moteur !== 'gemini' && e.statut_initial === 200
+      && ['succes', 'indetermines'].includes(e.issue),
+  });
+  resultat.hors_couverture = ['gemini'];
+  for (const [cle, g] of audio) {
+    const [, app, jour] = cle.split(':');
+    if (jour > resultat.aujourdhui) continue;
+    const { jours, details } = resultat.apps[app];
+    const r = jours[jour] ??= {};
+    r.gemini = { s: Math.round(g.s * 10) / 10, u: Math.round(g.u * 1e8) / 1e8, n: g.n };
+    const detail = details[jour] ??= { producteur: 'principale',
+      couverture: { depuis: null, facturables: null, chiffres: null, sans_prix: null, etat: 'non_couverte' } };
+    const total = Math.round(Object.values(r).reduce((u, m) => u + m.u, 0) * 1e8) / 1e8;
+    detail.u = total || (detail.couverture.etat === 'non_couverte' ? null : 0);
+    // Un cj provisoire uniquement Gemini serait pris pour un historique
+    // sans événements au prochain passage. Attendre la clôture définitive.
+    if (jour < definitifAvant && !resultat.sante_indisponible) {
+      const metadata = { ...aConsolider.get(cle), r, t: maintenant, detail };
+      try { await kv.put(cle, '', { metadata, expirationTtl: 800 * 86400 }); } catch {}
+    }
+  }
+  return resultat;
+}
+
 function appStt(request) {
   const h = (request.headers.get('X-Stt-App') || '').toLowerCase();
-  if (APPS_STT[h]) return h;
+  if (Object.hasOwn(APPS_STT, h)) return h;
   return ORIGINES_STT[request.headers.get('Origin') || ''] || 'autre';
 }
 
@@ -889,7 +980,10 @@ async function avecCoutStt(request, env, ctx, trace, appel) {
   // le modèle et le fichier sont dans le CORPS de la requête : copie lue après la réponse, hors chemin critique
   const copieReq = route === 'gemini' ? null : request.clone();
   const resp = await appel();
-  if (resp.ok) ctx.waitUntil(compterStt(env, route, appStt(request), copieReq, resp.clone(), trace).catch(() => {}));
+  if (resp.ok) {
+    daterCout(trace);
+    try { ctx.waitUntil(compterStt(env, route, trace.plateforme, copieReq, resp.clone(), trace).catch(() => {})); } catch {}
+  }
   else if (copieReq && copieReq.body) copieReq.body.cancel().catch(() => {});   // copie inutile : libérée tout de suite
   return resp;
 }
@@ -900,7 +994,7 @@ async function compterStt(env, route, app, copieReq, copieResp, trace) {
   try { trace.lecture = copieResp.json(); j = await trace.lecture; } catch { /* response_format texte : pas de durée dans la réponse */ }
   if (route === 'gemini') {
     const g = coutGemini(j && j.usage);
-    if (g) await compterCout(kv, app, 'gemini', g.sec, g.usd);
+    if (g) await coutStt(kv, app, trace, j, 'gemini', g.sec, { usd: g.usd });
     return;
   }
   if (route === 'openrouter') {
@@ -908,16 +1002,20 @@ async function compterStt(env, route, app, copieReq, copieResp, trace) {
     try { modele = String((await copieReq.json()).model || ''); } catch { /* corps illisible */ }
     const u = (j && j.usage) || {};
     const moteur = /mai-transcribe/i.test(modele) ? 'mai2-openrouter' : 'openrouter';
-    await compterCout(kv, app, moteur, Number(u.seconds) || Number(j && j.duration) || 0, typeof u.cost === 'number' ? u.cost : undefined);
+    const fournisseur = Number.isFinite(u.cost) && u.cost >= 0;
+    await coutStt(kv, app, trace, j, moteur, Number(u.seconds) || Number(j?.duration) || 0, {
+      fournisseur, usd: fournisseur ? u.cost : undefined, inconnu: !modele,
+    });
     return;
   }
   // groq / openai : formulaire multipart (model + file)
   let modele = '', fichier = null;
   try { const fd = await copieReq.formData(); modele = String(fd.get('model') || ''); fichier = fd.get('file'); } catch { /* illisible */ }
   let sec = Number(j && j.duration) || Number(j && j.usage && j.usage.seconds) || 0;
+  const mesure = sec > 0;
   if (!sec && fichier && typeof fichier.arrayBuffer === 'function') sec = dureeWav(await fichier.arrayBuffer());
   const moteur = route === 'groq' ? moteurGroq(modele) : (/mini/i.test(modele) ? 'openai-mini' : 'openai');
-  await compterCout(kv, app, moteur, sec);
+  await coutStt(kv, app, trace, j, moteur, sec, { wav: !mesure, inconnu: !modele });
 }
 
 /**

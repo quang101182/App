@@ -1,10 +1,9 @@
 // stt_cout.js — Coût des transcriptions, par app et par moteur (P8, 06/10/2026).
-// ⚠ Copie IDENTIQUE dans les 4 passerelles : api-gateway, api-gateway-pro, dictokey/gateway, dictokey-pc/gateway.
-//   Toute modification se reporte dans les 4 (test : moteur-transcription-MAI/test_stt_cout.mjs compare les copies).
+// Module commun aux passerelles. Le producteur vient de la configuration appelante.
 //
 // POURQUOI des ÉVÉNEMENTS et pas un compteur : un compteur KV « lire + ajouter + écrire » perd des incréments
 // quand deux transcriptions se terminent en même temps (SubWhisper envoie ses tranches en parallèle). Ici chaque
-// transcription écrit SA clé (nom unique) -> aucune perte. Les jours clos sont consolidés en un récapitulatif
+// opération facturable écrit SA clé (nom unique) -> aucune perte. Les jours clos sont consolidés en un récapitulatif
 // (`cj:`) RECALCULÉ depuis les événements : idempotent, deux consolidations simultanées écrivent la même chose.
 // Le dashboard lit tout l'historique en UNE liste par app (le récapitulatif vit dans les métadonnées de la clé).
 //
@@ -85,27 +84,34 @@ export function dureeWav(buf) {
 /** Enregistre UNE transcription. `sec` = durée audio ; `usd` = coût (calculé ici si absent) ;
  *  `sec` absent ou nul -> comptée comme « non mesurée » (affichée au dashboard, jamais cachée).
  *  Best-effort : ne jette jamais (un compteur raté ne doit pas casser une transcription). */
-export async function compterCout(kv, app, moteur, sec, usd, maintenant = Date.now()) {
+export async function compterCout(kv, app, moteur, sec, usd, maintenant = Date.now(), options) {
   try {
     if (!app || !TARIFS[moteur]) return;
     const s = Number(sec) > 0 ? Number(sec) : 0;
     const u = Number(usd) >= 0 && usd !== null && usd !== undefined ? Number(usd) : coutDuree(moteur, s);
     const meta = { m: moteur, s: Math.round(s * 10) / 10, u: Math.round(u * 1e8) / 1e8 };
     if (!s) meta.nm = 1;
-    const id = maintenant.toString(36) + Math.random().toString(36).slice(2, 8);
-    await kv.put(`ce:${app}:${jourParis(0, maintenant)}:${id}`, '', { metadata: meta, expirationTtl: TTL_EVENEMENT });
+    if (options) {
+      const { producteur, source_prix, duree, sans_texte, modele_inconnu } = options;
+      Object.assign(meta, { producteur, source_prix, duree });
+      if (source_prix === 'aucun') meta.u = 0;
+      if (sans_texte) meta.sans_texte = true;
+      if (modele_inconnu) meta.modele_inconnu = true;
+    }
+    const jour = options?.jour ?? jourParis(0, maintenant);
+    const id = options ? crypto.randomUUID() : maintenant.toString(36) + Math.random().toString(36).slice(2, 8);
+    await kv.put(`ce:${app}:${jour}:${options ? options.producteur + ':' : ''}${id}`, '', { metadata: meta, expirationTtl: TTL_EVENEMENT });
   } catch { /* best-effort */ }
 }
 
-async function listerTout(kv, prefixe) {
-  const cles = [];
+async function* pages(kv, prefixe) {
   let curseur;
   do {
     const r = await kv.list({ prefix: prefixe, cursor: curseur });
-    cles.push(...r.keys);
+    yield r.keys;
+    if (!r.list_complete && (!r.cursor || r.cursor === curseur)) throw new Error('Pagination KV interrompue');
     curseur = r.list_complete ? undefined : r.cursor;
   } while (curseur);
-  return cles;
 }
 
 /** Additionne des événements (ou des récapitulatifs) dans { moteur: { s, u, n, nm } }. */
@@ -114,31 +120,6 @@ export function additionner(cible, moteur, s, u, n, nm, est) {
   c.s += s || 0; c.u += u || 0; c.n += n || 0; c.nm += nm || 0;
   if (est) c.est = 1;
   return cible;
-}
-
-/** Consolide les jours clos qui ont des événements. Idempotent : le récapitulatif est RECALCULÉ depuis les
- *  événements, jamais incrémenté, et les événements ne sont JAMAIS supprimés (ils expirent seuls) — deux
- *  consolidations simultanées écrivent donc la même chose. Un jour est définitif quand son récapitulatif a été
- *  calculé au moins 2 h après la fin du jour (marge de cohérence de KV.list, ≤ 60 s). Une part reconstituée
- *  depuis d'anciens compteurs (`b`, backfill) est conservée et ajoutée (ses événements n'existent pas). */
-async function consolider(kv, app, recaps, evenements, maintenant) {
-  const aujourdhui = jourParis(0, maintenant);
-  const parJour = {};
-  for (const k of evenements) {
-    const j = k.name.split(':')[2];
-    if (j < aujourdhui) (parJour[j] || (parJour[j] = [])).push(k);
-  }
-  for (const [j, cles] of Object.entries(parJour)) {
-    const existant = recaps[j];
-    if (existant && existant.t && jourParis(0, existant.t - 2 * 3600000) > j) continue;   // déjà définitif
-    const recap = {};
-    for (const k of cles) { const m = k.metadata || {}; if (m.m) additionner(recap, m.m, m.s, m.u, 1, m.nm ? 1 : 0); }
-    const ancien = existant && existant.b;
-    if (ancien) for (const [m, v] of Object.entries(ancien)) additionner(recap, m, v.s, v.u, v.n, v.nm, 1);
-    const meta = { r: arrondir(recap), t: maintenant, ...(ancien ? { b: ancien } : {}) };
-    recaps[j] = meta;   // affiché même si l'écriture échoue : elle sera retentée à la lecture suivante
-    try { await kv.put(`cj:${app}:${j}`, '', { metadata: meta, expirationTtl: TTL_JOUR }); } catch { /* best-effort */ }
-  }
 }
 
 function arrondir(r) {
@@ -151,28 +132,161 @@ function arrondir(r) {
   return o;
 }
 
-/** GET /admin/stt-cout : historique par jour (Paris) de chaque app de CETTE passerelle.
- *  { ok, aujourdhui, tarifs, apps: { <app>: { depuis, jours: { AAAA-MM-JJ: { moteur: {s,u,n,nm?,est?} } } } } } */
-export async function lireCouts(kv, apps, maintenant = Date.now()) {
-  const sortie = { ok: true, version: 1, fuseau: 'Europe/Paris', aujourdhui: jourParis(0, maintenant), tarifs: TARIFS, apps: {} };
-  await Promise.all(apps.map(async (app) => {
-    const [cj, evenements, depuis] = await Promise.all([
-      listerTout(kv, `cj:${app}:`), listerTout(kv, `ce:${app}:`), kv.get(`cout:depuis:${app}`),
-    ]);
-    const recaps = {};
-    for (const k of cj) recaps[k.name.split(':')[2]] = k.metadata || {};
-    await consolider(kv, app, recaps, evenements, maintenant);
-    const jours = {};
-    for (const [j, m] of Object.entries(recaps)) if (m.r && Object.keys(m.r).length) jours[j] = m.r;
-    // le jour en cours se lit toujours en direct depuis ses événements (+ sa part reconstituée s'il en a une)
-    const auj = {}, partB = recaps[sortie.aujourdhui] && recaps[sortie.aujourdhui].b;
-    if (partB) for (const [m, v] of Object.entries(partB)) additionner(auj, m, v.s, v.u, v.n, v.nm, 1);
-    for (const k of evenements) {
-      const m = k.metadata || {};
-      if (m.m && k.name.split(':')[2] === sortie.aujourdhui) additionner(auj, m.m, m.s, m.u, 1, m.nm ? 1 : 0);
+const JOUR = 86400000;
+const date = ms => new Date(ms).toISOString().slice(0, 10);
+const dollars = n => Math.round(n * 1e8) / 1e8;
+
+function groupe() {
+  return { moteurs: {}, source_prix: {}, duree: {}, modele_inconnu: 0, sans_texte: 0 };
+}
+
+function ajouterCout(g, m) {
+  additionner(g.moteurs, m.m, m.s, m.u, 1, m.nm, m.est);
+  // L'ancien format ne permet pas de retrouver la provenance exacte.
+  additionner(g.source_prix, m.source_prix || (m.u > 0 ? 'historique' : 'aucun'), m.s, m.u, 1);
+  additionner(g.duree, m.duree || (m.nm ? 'absente' : 'historique'), m.s, m.u, 1);
+  if (m.modele_inconnu) g.modele_inconnu++;
+  if (m.sans_texte) g.sans_texte++;
+}
+
+function bilan(r, g, facturables, depuis, producteur, couvert) {
+  const moteurs = Object.values(r);
+  const total = dollars(moteurs.reduce((u, m) => u + m.u, 0));
+  const couverture = { depuis, facturables: null, chiffres: null, sans_prix: null, etat: 'non_couverte' };
+  // Non couvert : jamais un 0 USD sans dépense attestée (relecture Codex 18/12) ; seule une somme positive s'affiche.
+  const detail = { producteur, couverture, u: moteurs.length && total > 0 ? total : null };
+  if (!couvert) return detail;
+  const sans_prix = g.source_prix.aucun?.n || 0;
+  const chiffres = Object.values(g.source_prix).reduce((n, m) => n + m.n, 0) - sans_prix;
+  const vide = facturables === undefined && !moteurs.length;
+  facturables ??= 0;
+  // Jour de démarrage : la santé ne couvre qu'une partie de la journée, les coûts toute la journée ⇒ plus de chiffrés que de
+  // facturables. Non rapprochable : non couvert (constaté en réel le 18/12 : 370 chiffrés pour 59 facturables).
+  if (chiffres > facturables) return detail;
+  const etat = vide ? 'sans_donnees'
+    : chiffres === facturables && sans_prix === 0 ? 'complete' : 'partielle';
+  Object.assign(couverture, { facturables, chiffres, sans_prix, etat });
+  detail.u = chiffres || etat === 'complete' ? total : null;
+  return { ...detail, source_prix: arrondir(g.source_prix), duree: arrondir(g.duree),
+    modele_inconnu: g.modele_inconnu, sans_texte: g.sans_texte };
+}
+
+// Lecture paginée commune aux producteurs. Ne conserver que les compteurs quotidiens.
+async function rapprocher(kv, etats, options, maintenant) {
+  const parApp = new Map(etats.map(e => [e.app, e]));
+  // Première recherche sur tout le journal B1. Ensuite, seuls les jours
+  // non figés nécessitent leurs 2 préfixes UTC (Paris est toujours en avance).
+  const prefixes = new Set();
+  if (etats.some(e => !e.depuis)) prefixes.add('sante:');
+  else {
+    const fin = Date.parse(jourParis(0, maintenant));
+    for (let t = fin; t > Date.parse(jourParis(0, maintenant - 35 * JOUR)); t -= JOUR) {
+      const j = date(t);
+      if (etats.some(e => j >= e.depuis && !fige(e.recaps[j], j))) {
+        prefixes.add('sante:' + j);
+        prefixes.add('sante:' + date(t - JOUR));
+      }
     }
-    if (Object.keys(auj).length) jours[sortie.aujourdhui] = arrondir(auj);
-    sortie.apps[app] = { depuis: depuis || null, jours };
-  }));
+  }
+  for (const prefixe of prefixes) {
+    for await (const page of pages(kv, prefixe)) {
+      for (const { metadata: m } of page) {
+        const e = parApp.get(options.appSante(m));
+        if (!e) continue;
+        const j = m.jour ?? jourParis(0, Date.parse(m.at));
+        if (!e.depuis && (!e.premier || j < e.premier)) e.premier = j;
+        e.sante[j] ??= 0;
+        if (options.facturable(m)) e.sante[j]++;
+      }
+    }
+  }
+  for (const e of etats) {
+    if (!e.depuis && e.premier) {
+      await kv.put(e.cle, e.premier);
+      e.depuis = e.premier;
+    }
+  }
+}
+
+async function charger(kv, app, options) {
+  const producteur = options?.producteurs[app];
+  const cle = `cout:sante:${producteur}:${app}`;
+  const recaps = {}, couts = {};
+  const historique = await kv.get(`cout:depuis:${app}`);
+  const depuis = options ? await kv.get(cle) : null;
+  for await (const page of pages(kv, `cj:${app}:`)) {
+    for (const k of page) recaps[k.name.split(':')[2]] = k.metadata || {};
+  }
+  for await (const page of pages(kv, `ce:${app}:`)) {
+    for (const { name, metadata: m } of page) {
+      if (!m?.m || (options && m.producteur && m.producteur !== producteur)) continue;
+      const j = name.split(':')[2];
+      ajouterCout(couts[j] ??= groupe(), m);
+    }
+  }
+  return { app, producteur, cle, historique, depuis, recaps, couts, sante: {} };
+}
+
+function fige(recap, j) {
+  return recap?.detail && jourParis(0, recap.t - 7200000) > j;
+}
+
+// Itérer sur des dates civiles, sans soustraire 24 h à un minuit de changement d'heure.
+async function consolider(kv, e, maintenant, aujourdhui, options) {
+  const { app, producteur, historique, depuis, recaps, couts, sante } = e;
+  const sortie = { depuis: historique || null, jours: {} };
+  const dates = new Set([...Object.keys(recaps), ...Object.keys(couts)]);
+  if (options) {
+    Object.assign(sortie, { producteur, details: {} });
+    const debut = [depuis, historique?.slice(0, 10), ...dates].filter(Boolean).sort()[0];
+    const fin = Date.parse(aujourdhui);
+    for (let t = Math.max(Date.parse(debut), fin - TTL_JOUR * 1000); t <= fin; t += JOUR) dates.add(date(t));
+  }
+  const limite = jourParis(0, maintenant - 35 * JOUR);
+  const definitifAvant = jourParis(0, maintenant - 7200000);
+  for (const j of dates) {
+    if (j > aujourdhui) continue;
+    const ancien = recaps[j];
+    const gele = ancien?.t && jourParis(0, ancien.t - 7200000) > j;
+    const g = couts[j] || groupe();
+    const b = ancien?.b;
+    if (b) for (const [m, v] of Object.entries(b)) additionner(g.moteurs, m, v.s, v.u, v.n, v.nm, 1);
+    const historiqueSeul = !couts[j] && ancien?.r && j < aujourdhui;
+    const r = gele || historiqueSeul ? ancien.r : arrondir(g.moteurs);
+    if (Object.keys(r).length) sortie.jours[j] = r;
+    let detail;
+    if (options) {
+      // Le jour où le TTL commence à mordre peut déjà être tronqué.
+      // Un récapitulatif figé AVANT B3 (sans detail) garde son montant ancien : sa couverture ne se recalcule pas (relecture Codex 18/12).
+      const couvert = !e.indisponible && depuis && j >= depuis && j > limite && !b && !(historiqueSeul && Object.keys(r).length)
+        && !(gele && !ancien?.detail);
+      detail = fige(ancien, j)
+        ? { ...ancien.detail, couverture: { ...ancien.detail.couverture, depuis } }
+        : bilan(r, g, sante[j], depuis, producteur, couvert);
+      sortie.details[j] = detail;
+    }
+    if (e.indisponible || j === aujourdhui || (gele && (!options || ancien.detail))) continue;
+    if (!couts[j] && (!detail || detail.couverture.etat === 'non_couverte')) continue;
+    if (j >= definitifAvant && !couts[j]) continue;
+    const metadata = { r, t: maintenant, ...(b && { b }), ...(detail && { detail }) };
+    try { await kv.put(`cj:${app}:${j}`, '', { metadata, expirationTtl: TTL_JOUR }); }
+    catch { /* Résultat disponible en mémoire. Nouvel essai à la prochaine lecture. */ }
+  }
+  return sortie;
+}
+
+export async function lireCouts(kv, apps, maintenant = Date.now(), options) {
+  const aujourdhui = jourParis(0, maintenant);
+  const sortie = { ok: true, version: 1, fuseau: 'Europe/Paris', aujourdhui, tarifs: TARIFS, apps: {} };
+  const etats = await Promise.all(apps.map(app => charger(kv, app, options)));
+  if (options) {
+    try { await rapprocher(kv, etats, options, maintenant); }
+    catch {
+      // Un journal illisible ne doit ni effacer les jours figés ni figer un faux zéro.
+      sortie.sante_indisponible = true;
+      for (const e of etats) e.indisponible = true;
+    }
+  }
+  for (const e of etats) sortie.apps[e.app] = await consolider(kv, e, maintenant, aujourdhui, options);
   return sortie;
 }

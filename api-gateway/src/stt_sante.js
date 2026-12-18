@@ -34,15 +34,19 @@ export function suivre(ctx, kv, trace, statut) {
   try { ctx.waitUntil(journaliser(kv, trace, statut)); } catch {}
 }
 
+export function texteExploitable(moteur, j) {
+  const lisible = t => typeof t === 'string' && t.trim().length > 0;
+  return moteur === 'mai2' ? lisible(j?.combinedPhrases?.[0]?.text)
+      : moteur === 'gemini' ? Array.isArray(j?.outputs) && j.outputs.some(o => o?.type === 'text' && lisible(o.text))
+      : lisible(j?.text);
+}
+
 async function journaliser(kv, trace, statut) {
   try {
     const { moteur = null, initial = null, reseau, refus, plateforme, attribution } = trace;
     let j;
     try { j = await trace.lecture; } catch { /* JSON illisible */ }
-    const lisible = t => typeof t === 'string' && t.trim().length > 0;
-    const succes = moteur === 'mai2' ? lisible(j?.combinedPhrases?.[0]?.text)
-      : moteur === 'gemini' ? Array.isArray(j?.outputs) && j.outputs.some(o => o?.type === 'text' && lisible(o.text))
-      : lisible(j?.text);
+    const succes = texteExploitable(moteur, j);
     const duree = moteur === 'mai2'
       ? (Number.isFinite(j?.durationMilliseconds) ? j.durationMilliseconds / 1000 : null)
       : j?.duration ?? j?.usage?.seconds;
@@ -56,7 +60,7 @@ async function journaliser(kv, trace, statut) {
     } else if (!moteur) cause = 'passerelle';
     else if (initial >= 400) cause = 'http';
     const evenement = {
-      id: crypto.randomUUID(), at: iso(Date.now()), plateforme, attribution, moteur, issue, cause,
+      id: crypto.randomUUID(), at: iso(trace.instant ?? Date.now()), jour: trace.jour, plateforme, attribution, moteur, issue, cause,
       statut_initial: moteur ? initial : statut,
     };
     if (refus === 'limite_minute') evenement.categorie = trace.categorie;
