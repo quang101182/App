@@ -1082,17 +1082,22 @@
       && (!v.last_error || Number.isFinite(Date.parse(v.last_error.ts)));
     const contrats = {
       mon: v => liste(v.daily) && liste(v.dau?.daily) && v.dau.daily.every(j => nombres(j.by_platform, 'mobile'))
-        && nombres(v.errors, 'total') && liste(v.errors.recent),
+        && nombres(v.errors, 'total') && liste(v.errors.recent)
+        && v.errors.recent.every(e => e.endpoint !== 'transcribe' || Number.isFinite(Date.parse(e.ts))),
       stats: v => nombres(v.stats?.today, 'transcriptions', 'rewrites', 'corrections', 'translations') && objet(v.stats.estimated_cost_month),
-      dev: v => liste(v.devices) && v.devices.every(d => typeof d.deviceId === 'string'),
-      play: v => nombres(v.aggregated, 'installs_28d') && dateJour(v.aggregated.last_data_date || v.aggregated.window_last_date),
-      fb: v => objet(v.aggregated) && Object.keys(v.aggregated).length > 0,
+      dev: v => liste(v.devices) && v.devices.every(d => typeof d.deviceId === 'string' && (d.tier == null || typeof d.tier === 'string')),
+      play: v => nombres(v.aggregated, 'installs_28d') && dateJour(v.aggregated.last_data_date)
+        && ['rating_avg','conversion_rate_28d'].every(k => v.aggregated[k] == null || nombres(v.aggregated,k)),
+      fb: v => objet(v.aggregated) && Object.keys(v.aggregated).length > 0
+        && ['raisons_par_evenement','acquisition_channels','questions_depart','decouverte','essais_rates_raisons','top_countries']
+          .every(k => v.aggregated[k] == null || liste(v.aggregated[k])),
       src: v => [v.j7,v.j30].every(j => nombres(j?.utilisateurs,'bulle_seule','clavier_seul','les_deux','autres') && objet(j.dictees)),
       fun: v => liste(v.funnels?.premiere_dictee?.rows) && Object.values(v.funnels).every(f => liste(f?.rows)),
-      bienv: v => typeof v.config?.mode === 'string' && Array.isArray(v.refus) && Array.isArray(v.ombre),
+      bienv: v => typeof v.config?.mode === 'string' && liste(v.refus) && liste(v.ombre),
       cout: v => coutValide(v) && !!v.apps.dk,
-      swp: v => liste(v.customers_list) && compteur(v.site_visits) && nombres(v.usage_this_month,'transcriptions','translations'),
-      sv: v => liste(v.customers_list) && compteur(v.site_visits) && nombres(v.credits,'used','remaining','granted'),
+      swp: v => liste(v.customers_list) && v.customers_list.every(c => typeof c.plan === 'string' && typeof c.revoked === 'boolean') && compteur(v.site_visits) && nombres(v.usage_this_month,'transcriptions','translations'),
+      sv: v => liste(v.customers_list) && compteur(v.site_visits)
+        && v.customers_list.every(c => nombres(c,'creditsUsed','creditsRemaining','creditsGranted')),
       licences: v => liste(v.licences) && v.licences.every(l => typeof l.payant === 'boolean'),
       usage: v => v.jours > 0 && nombres(v.total,'appareilsUniques','appels','mots','audioSec') && nombres(v.cout,'total','stt','llm') && liste(v.serie),
     };
@@ -1102,7 +1107,7 @@
         const r = await requete();
         if (r.status !== 200) throw Error(`HTTP ${r.status}`);
         const v = await r.json();
-        if (!v || v.ok === false || !valide(v)) throw Error('réponse invalide');
+        if (!v || v.ok === false || v.error || !valide(v)) throw Error('réponse invalide');
         lectures[nom] = { ok: true, at: Date.now() };
         return v;
       } catch (e) {
@@ -1124,7 +1129,7 @@
     function echecLecture(key, message) {
       if (!state.cache.has(key)) state.error.set(key, message);
       echecAuto.set(key, message);
-      try { if (state.cache.has(key)) persistCache(key, { ...state.cache.get(key), echec: true }); } catch {}
+      if (state.cache.has(key)) persistCache(key, { ...state.cache.get(key), echec: true });
     }
 
     function persistCache(key, data) {
@@ -1141,7 +1146,7 @@
         const ts = parseInt(localStorage.getItem(CACHE_TS_LS + key) || '', 10);
         if (!raw || !ts || Number.isNaN(ts)) return false;
         const data = JSON.parse(raw);
-        if (!data?.lectures || !Number.isFinite(ts) || ts > Date.now()) return false;
+        if (!objet(data?.lectures) || !Object.values(data.lectures).every(v => typeof v?.ok === 'boolean' && Number.isFinite(v.at)) || !Number.isFinite(ts) || ts > Date.now()) return false;
         if (key === 'dk' && !['mon','stats','dev'].every(k => data[k] && contrats[k](data[k]))) return false;
         if (['sv','swp'].includes(key) && !contrats[key](data.overview)) return false;
         if (key === 'dkpc' && (!contrats.licences(data.licences) || !contrats.usage(data.usage))) return false;
@@ -1164,7 +1169,7 @@
       const erreurs = v.erreurs ?? [];
       if (!Array.isArray(erreurs) || erreurs.length) lectures[nom].ok = false;
       if (!Array.isArray(erreurs) || erreurs.includes(champ) || !objet(v[champ]) || !Object.values(v[champ]).every(Number.isFinite)) {
-        if (clic || v[champ] != null || v.erreurs != null) lectures[nom].ok = false;
+        if (clic || ['se7','lnk'].includes(slug) || v[champ] != null || v.erreurs != null) lectures[nom].ok = false;
         v[champ] = null;
       }
       return v;
@@ -1423,13 +1428,15 @@
       const lignes = couverture(app.key), manque = absentes(lignes);
       const partiel = manque.length || !lignes.length;
       const at = partiel ? null : new Date(Math.min(...lignes.map(([,v]) => v.at)));
+      const protection = app.key === 'home' ? (HOME_PRODUCTS.some(k => getToken(getApp(k))) ? 'protégées et publiques' : 'publiques seulement')
+        : app.auth === 'token' || app.key === 'st' ? 'protégées' : 'publiques';
       const [label, color] = partiel
         ? [`Partiel · ${lignes.length - manque.length}/${lignes.length} sources · ${manque.join(', ')}`, 'var(--warn)']
         : freshState(at);
       const tone = partiel || label === 'Vieillit' ? 'vieillit' : label === 'Frais' ? 'frais' : 'perime';
       const dates = lignes.map(dateLecture).join(' · ');
       return `<button class="freshbar" type="button" data-refresh="${app.key}" data-fresh="${tone}" style="--fresh-color:${color};overflow-wrap:anywhere" title="Actualiser cette vue"><span class="fresh-dot" aria-hidden="true"></span><span><strong>${safeText(label)}</strong>`
-        + (at ? ` · ${formatDate(at)} (${relativeTime(at)})` : ' · ⚠ lecture incomplète')
+        + (at ? ` · <span class="fresh-long">données ${protection} · </span>${formatDate(at)} (${relativeTime(at)})` : ' · ⚠ lecture incomplète')
         + (autoActif() && !SANS_AUTO.has(app.key) ? '<span class="fresh-long"> · auto</span>' : '')
         + `</span><span class="fresh-action">${state.controllerKey === app.key ? '↻ actualisation…' : '↻ Actualiser'}</span></button>`
         + (app.key === 'st' ? '' : `<details class="acq-when" style="overflow-wrap:anywhere" ${partiel ? 'open' : ''}><summary>Lectures par source</summary>${safeText(dates)}</details>`);
@@ -1723,6 +1730,17 @@
         j('fb28','firebase-stats?period=28d'), j('src','source-split'), j('fun','funnel?days=28'),
         j('bienv','bienvenue?days=14'), j('cout','stt-cout')
       ]);
+      // Les compléments de monitoring ne doivent pas invalider ses 3 sources obligatoires.
+      for (const [k, valide] of Object.entries({
+        latency: v => objet(v.summary) && Object.values(v.summary).every(objet) && (!v.daily || liste(v.daily)),
+        advanced: v => objet(v) && (!v.new_users || liste(v.new_users.daily)),
+        churn: v => nombres(v,'upgrades','downgrades') && liste(v.details)
+      })) {
+        if (mon[k] != null && !valide(mon[k])) {
+          lectures[k] = { ...lectures.mon, ok: false };
+          mon[k] = null;
+        }
+      }
       const sg = mon.subscriptions_google;
       if (!sg?.ok || !nombres(sg,'active','new_in_period','cancelled_in_period') || !sg.as_of) {
         lectures['Google abonnements'] = { ...lectures.mon, ok: false };
@@ -2774,6 +2792,7 @@
     async function lectureDirecte(lot, nom, url, jeton, valide) {
       lot[nom] = {};
       const tok = getToken(getApp(jeton));
+      if (lot === direct) actualiserBandeau();
       return lire(lot, nom, () => {
         if (!tok) throw Error('jeton absent');
         return fetch(url, { headers: { Authorization: `Bearer ${tok}` }, cache: 'no-store', signal: AbortSignal.timeout(90000) });
@@ -2817,7 +2836,7 @@
         const s = e.etat, autre = s.engine === 'mai2' ? 'groq' : 'mai2';
         const meta = [];
         if (s.changed && s.changed.at) meta.push(`basculé le ${sttHeure(s.changed.at)} (${STT_LABEL[s.changed.from] || s.changed.from} → ${STT_LABEL[s.changed.to] || s.changed.to})`);
-        meta.push(`pannes : ${s.errors_today || 0} aujourd'hui · ${s.errors_yesterday || 0} hier`);
+        meta.push(`pannes : ${s.errors_today || 0} aujourd'hui · ${s.errors_yesterday ?? 'inconnu'} hier`);
         const err = s.last_error ? `<span class="stt-meta${(s.errors_today || 0) > 0 ? ' stt-err' : ''}">dernière erreur ${sttHeure(s.last_error.ts)} — ${safeText(String(s.last_error.status))} ${safeText(s.last_error.message || '')}</span>` : '';
         return `<div class="stt-row"><span class="stt-plat">${safeText(e.nom)}</span>`
           + `<span class="stt-pill ${s.engine === 'mai2' ? 'p-mai' : 'p-groq'}">${safeText(STT_LABEL[s.engine])}</span>`
@@ -2979,6 +2998,10 @@
       let debutComplet = null, debutHisto = null;
       for (const def of COUT_APPS) {
         // jours de l'app, fusionnés sur ses passerelles (DictoKey PC : les deux passerelles DictoKey)
+        if (def.src.some(id => !sources[id]?.data)) {
+          manquantes.push(def.nom);
+          continue;
+        }
         const jours = {}; let depuis = null, lue = false;
         for (const id of def.src) {
           const d = sources[id] && sources[id].data && sources[id].data.apps && sources[id].data.apps[def.app];
@@ -3067,12 +3090,12 @@
     function azRender(res, inconnu) {
       const coupees = res.filter(x => x.niveau === 'coupe');
       const ligne = x => {
-        const etat = !azConnu(x) ? '<span class="stt-pill p-ko">État inconnu</span>'
+        const etat = !azConnu(x) || (inconnu && x.niveau === 'ok' && res.every(azConnu)) ? '<span class="stt-pill p-ko">État inconnu</span>'
           : x.niveau === 'alerte' ? `<span class="stt-pill p-ko">Alerte le ${sttHeure(x.at)}</span>`
           : x.niveau === 'coupe' ? `<span class="stt-pill p-ko">🛑 Coupé le ${sttHeure(x.at)}</span>`
           : `<span class="stt-pill p-mai">● Protégé</span>`;
         const bouton = x.niveau === 'coupe' ? `<button type="button" class="stt-btn" data-az-res="${safeText(x.nom)}">Rouvrir</button>` : '';
-        return `<div class="stt-row"><span class="stt-plat">${safeText(x.app)}</span>${etat}${bouton}</div>`;
+        return `<div class="stt-row"><span class="stt-plat">${safeText(x.app || x.nom || 'Ressource')}</span>${etat}${bouton}</div>`;
       };
       const groupe = (g, titre) => {
         const l = res.filter(x => x.groupe === g);
@@ -3123,7 +3146,7 @@
       const meta = [];
       if (s.par_defaut) meta.push('par défaut (aucun choix fait au dashboard)');
       else if (s.changed && s.changed.at) meta.push(`basculé le ${sttHeure(s.changed.at)} (${lib(s.changed.from)} → ${lib(s.changed.to)}${s.changed.source ? ', depuis ' + s.changed.source : ''})`);
-      meta.push(`pannes MAI : ${pannes} aujourd'hui · ${s.errors_yesterday || 0} hier`);
+      meta.push(`pannes MAI : ${pannes} aujourd'hui · ${s.errors_yesterday ?? 'inconnu'} hier`);
       // v2.44.0 : le coût (tous moteurs) est dans « Coût des transcriptions », en tête de l'onglet
       const err = s.last_error ? `<span class="stt-meta${pannes > 0 ? ' stt-err' : ''}">dernière erreur ${sttHeure(s.last_error.ts)} — ${safeText(String(s.last_error.status))} ${safeText(s.last_error.message || '')}</span>` : '';
       const lignes = (s.moteurs || []).map(m => {
@@ -3212,12 +3235,13 @@
     }
 
     async function dkRead(path) {
-      try {
-        const response = await fetch(`${DK_GATEWAY}/admin/${path}`, {
-          cache: 'no-store', headers: { Authorization: `Bearer ${getToken(getApp('dk'))}` }
-        });
-        return response.ok ? await response.json() : null;
-      } catch { return null; }
+      const lot = direct;
+      const valide = path.startsWith('funnel') ? contrats.fun : path === 'recettes'
+        ? v => v.ok && liste(v.ecritures)
+        : v => v.ok && (v.configured === false || (liste(v.daily) && v.daily.every(j => liste(j.events))));
+      const data = await lectureDirecte(lot, path, `${DK_GATEWAY}/admin/${path}`, 'dk', valide);
+      if (lot === direct) actualiserBandeau();
+      return data;
     }
 
     document.addEventListener('click', async event => {
@@ -3306,7 +3330,9 @@
           dkCard('Sources des sessions', dkRows(a?.acquisition_channels, r => r.channel, 'sessions')));
     }
 
-    const quotaJour = e => Number(e?.status) === 429 && ['daily_limit','daily_limit_exceeded','daily_limit_reached'].includes(String(e.code || e.error || '').toLowerCase());
+    // Un 429 fournisseur, même contemporain du refus local, reste un incident.
+    const quotaJour = e => Number(e?.status) === 429 && !e.provider && !e.fournisseur
+      && !['provider','upstream','fournisseur'].includes(e.source) && ['daily_limit','daily_limit_exceeded','daily_limit_reached'].includes(String(e.code || e.error || '').toLowerCase());
 
     async function dkIncident(mon) {
       const host = document.getElementById('dk-incident');
@@ -3659,13 +3685,27 @@
     // ⚠ La prod appelle son apiFetch SANS signal sur ce chemin (l.4115 et 4247) alors qu'il en accepte un :
     // fermer les panneaux ou changer d'onglet n'annulait AUCUNE requête (jusqu'à 50 en vol après un « Tout
     // déplier »). Ses `_fetchCounters`/`_bulkCancelled` ne faisaient que JETER les réponses. Ici on annule vraiment.
+    let numeroDetail = 0;
+    const nomsDetails = new Map();
+    function oublierDetail(did) {
+      delete direct[nomsDetails.get(did)];
+      nomsDetails.delete(did);
+    }
     async function dkFetchDevice(did) {
       if (!dkExpandCtrl) dkExpandCtrl = new AbortController();
       const cfg = getApp('dk');
-      const r = await fetch(`${DK_GATEWAY}/admin/monitoring?device=${encodeURIComponent(did)}&period=30d`,
-        { signal: dkExpandCtrl.signal, headers: { Authorization: `Bearer ${getToken(cfg)}` } });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
+      const lot = direct, nom = 'Détail appareil ' + (++numeroDetail);
+      nomsDetails.set(did, nom);
+      lot[nom] = {};
+      actualiserBandeau();
+      try {
+        return await lire(lot, nom, () => fetch(`${DK_GATEWAY}/admin/monitoring?device=${encodeURIComponent(did)}&period=30d`,
+          { signal: dkExpandCtrl.signal, headers: { Authorization: `Bearer ${getToken(cfg)}` } }),
+          v => v.device === did && liste(v.daily), true);
+      } finally {
+        if (nomsDetails.get(did) !== nom) delete lot[nom];
+        if (lot === direct) actualiserBandeau();
+      }
     }
     async function dkOpenDevice(did) {
       const tr = dkRowFor(did);
@@ -3696,6 +3736,8 @@
       if (row) row.remove();
       const tr = dkRowFor(did);
       if (tr) { tr.classList.remove('dev-expanded'); tr.setAttribute('aria-expanded', 'false'); }
+      oublierDetail(did);
+      if (state.activeKey === 'dk') actualiserBandeau();
       dkExpanded.delete(did);
       dkExpandSeq.delete(did);
       dkExpandCache.delete(did);
@@ -3770,7 +3812,7 @@
       if (!dkExpanded.size) { dkUpdateBulkState(); return; }
       const inList = new Set((dkDevState.filtered || []).map(d => d.deviceId));
       Array.from(dkExpanded).forEach(did => {
-        if (!inList.has(did)) { dkExpanded.delete(did); dkExpandCache.delete(did); dkExpandSeq.delete(did); return; }
+        if (!inList.has(did)) { oublierDetail(did); dkExpanded.delete(did); dkExpandCache.delete(did); dkExpandSeq.delete(did); return; }
         const tr = dkRowFor(did);
         if (!tr) return;   // hors page : on garde l'état pour le retour
         tr.classList.add('dev-expanded');

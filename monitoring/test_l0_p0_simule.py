@@ -62,6 +62,8 @@ def exercice(browser, largeur, mutation=0):
     page.on("console", lambda m: erreurs.append(m.text) if m.type == "error" else None)
     data = donnees()
     statuts = {}
+    suspendre = False
+    en_attente = []
     for cle in re.findall(r"tokenKey:\s*'(\w+)'", html):
         ctx.add_init_script(f"localStorage.setItem('{cle}', crypto.randomUUID())")
 
@@ -74,12 +76,19 @@ def exercice(browser, largeur, mutation=0):
         if req.resource_type not in ("fetch", "xhr"):
             return r.fulfill(status=204)
         key = urlsplit(req.url).path.split("/")[-1]
+        if suspendre and key == "azure-etat":
+            en_attente.append(r)
+            return
         r.fulfill(json=data.get(key, {}), status=statuts.get(key, 200), headers={"Access-Control-Allow-Origin": "*"})
 
     ctx.route("**/*", route)
     texte = lambda sel: page.locator(sel).inner_text()
     barre = lambda: texte(".freshbar")
     essais = 0
+
+    def capture(nom, sel):
+        if not mutation and largeur == 412 and "--captures" in sys.argv:
+            page.locator(sel).screenshot(path=f"preuves-l0/{nom}.png")
 
     def voir(cle):
         nonlocal essais
@@ -91,6 +100,10 @@ def exercice(browser, largeur, mutation=0):
               if(location.hash !== '#'+k) history.replaceState(null,'','#'+k);
               state.activeKey=k; await refresh(k);
             }""", cle)
+        if suspendre:
+            page.wait_for_function("Object.values(direct).filter(v=>v.at).length===9")
+            assert "Partiel · 9/10" in barre() and "Frais" not in barre(), barre()
+            en_attente.pop().fulfill(json=data["azure-etat"], headers={"Access-Control-Allow-Origin": "*"})
         page.wait_for_function("""k => !state.controller && document.querySelector('.freshbar') &&
           (!['st','dk'].includes(k) || Object.values(direct).every(v=>v.at))""", arg=cle)
         assert not erreurs, (cle, erreurs)
@@ -102,9 +115,14 @@ def exercice(browser, largeur, mutation=0):
         if mutation in (0, 1):
             t = voir("home")
             assert "Rien à signaler" in t and "Frais" in barre(), t[:1300]
+            capture("nominal", ".alert-list")
+            if not mutation:
+                for cle in ("dk","swp","sv"):
+                    page.evaluate("k => {state.cache.delete(k); state.loadedAt.delete(k)}", cle)
             data.update(monitoring={"ok": False}, overview={"ok": False})
             t = voir("home")
             assert "Rien à signaler" not in t and "État incomplet" in t, "P1"
+            capture("incomplet", ".alert-list")
             assert all(k in barre() for k in ("DictoKey", "SubWhisper Pro", "StoryVoice"))
             data = donnees()
             data["click"].update(erreurs=["by_btn_all"], by_btn_all={})
@@ -118,12 +136,15 @@ def exercice(browser, largeur, mutation=0):
             assert "aucun clic" in voir("home")
         if mutation in (0, 2, 3):
             data = donnees()
+            suspendre = not mutation
             voir("st")
+            suspendre = False
             assert "Frais" in barre() and "Armée" in texte("#az-banner"), barre()
             if mutation != 3:
                 data["azure-etat"] = dict(ressources=[])
                 voir("st")
                 assert "État inconnu" in texte("#az-banner") and "Armée" not in texte("#az-banner"), "P2"
+                capture("azure", "#az-banner")
                 for niveau in ("inconnu", "ok"):
                     data["azure-etat"] = dict(inconnu=niveau == "inconnu", ressources=[dict(app="Démo", niveau=niveau)])
                     voir("st")
@@ -136,6 +157,7 @@ def exercice(browser, largeur, mutation=0):
             data["stt-cout"] = dict(aujourdhui="invalide", apps={})
             voir("st")
             assert "Partiel · 6/10" in barre() and "Frais" not in barre(), "P3"
+            capture("partiel", ".freshbar")
             assert "tentative" in texte("#cout-bloc") and not page.locator(".cout-tuiles").count()
         if mutation in (0, 4):
             data = donnees()
@@ -145,7 +167,12 @@ def exercice(browser, largeur, mutation=0):
             data["stats"] = {}
             voir("dk")
             assert page.evaluate("state.loadedAt.get('dk').getTime()") == ts and "dernier relevé du" in texte("#view-root"), "P4"
+            capture("cache", "details.acq-when")
             assert page.locator(".dk-essential .kpi-value").first.inner_text() == "6"
+            page.reload()
+            page.wait_for_function("direct['Moteur Android']?.at")
+            assert "dernier relevé du" in texte("#view-root") and "Frais" not in barre()
+            assert page.evaluate("state.loadedAt.get('dk').getTime()") == ts
             data = donnees()
             data["playstore-stats"] = {"aggregated": []}
             voir("dk")
@@ -162,6 +189,7 @@ def exercice(browser, largeur, mutation=0):
             data.update(visit={}, click={}, leads_stats={})
             voir("acq")
             assert valeurs() == ["inconnu"] * 4, valeurs()
+            capture("inconnus", ".acq-recap")
             assert "NaN" not in texte("#view-root")
             statuts.clear()
         if mutation in (0, 6):
@@ -171,8 +199,9 @@ def exercice(browser, largeur, mutation=0):
             data["stt-engine"]["last_error"] = e
             t = voir("dk")
             assert page.locator("#dk-incident").is_hidden() and "Quota · limite du jour" in t, "P6"
+            capture("quota", "#dk-incident + p")
             for status in (429, 503):
-                e.update(status=status, code="provider")
+                e.update(status=status, code="daily_limit" if status == 429 else "provider", source="provider")
                 voir("dk")
                 assert "Erreur de transcription" in texte("#dk-incident")
         print(largeur, essais, "rendus, 0 débordement, 0 erreur console ou page")
