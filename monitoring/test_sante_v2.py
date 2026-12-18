@@ -1,0 +1,291 @@
+"""Banc local. Placer les sources de la maquette à côté d'App dans dictokey/."""
+from copy import deepcopy
+from io import BytesIO
+from pathlib import Path
+import json
+import subprocess
+import sys
+import re
+from PIL import Image, ImageDraw, ImageChops
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parent
+REF = ROOT.parents[1] / 'dictokey/conception/tdb/sante-v2'
+HTML = (ROOT / 'v2.html').read_text('utf8')
+URL = 'https://simulation.invalid/v2.html'
+APIS = ['https://api-gateway'+suffix+'.quang101182.workers.dev/admin/stt-engine'+query
+        for suffix, query in [('-dictokey',''), ('-dictokey-pc',''), ('-pro','?app=swp'), ('','?app=jarvis')]]
+CORS = {'Access-Control-Allow-Origin': '*'}
+NOW = '2026-12-18T16:30:00Z'
+
+if sys.platform == 'win32':
+    popen = subprocess.Popen
+
+    def hidden(*args, **kwargs):
+        info = subprocess.STARTUPINFO()
+        info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        info.wShowWindow = 0
+        kwargs.update(creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=info)
+        return popen(*args, **kwargs)
+
+    subprocess.Popen = hidden
+
+
+def geometry(p):
+    bad = p.evaluate("""[...document.querySelectorAll('#st, #st *, #confirm, #confirm *')].filter(e=>
+          e.clientWidth && e.scrollWidth>e.clientWidth+1).map(e=>e.outerHTML.slice(0,100))""")
+    assert not bad and p.evaluate('document.documentElement.scrollWidth===innerWidth'), bad
+
+
+def mutations(data):
+    fail = dict(tentatives=4, succes=0, echecs_techniques=4, dernier_succes_at=None,
+                derniere_erreur=dict(at='2026-12-18T16:27:00Z', origine='groq', cause='http', statut_initial=503))
+    for k, wanted in enumerate(['cassé','fonctionne','inconnu','cassé','à surveiller','à surveiller','inconnu']):
+        d = deepcopy(data)
+        x = d['sante']['groupes'][0]
+        if k in (0,2):
+            x['30min'].update(fail)
+        if k in (1,3,4):
+            x['aujourdhui'].update(fail)
+        if k == 1:
+            x['aujourdhui'].update(tentatives=5, succes=4, echecs_techniques=1)
+        if k == 4:
+            x['aujourdhui'].update(succes=27, dernier_succes_at='2026-12-18T16:28:00Z', echecs_techniques=3)
+        if k == 5:
+            d['garde']['retenu_s'] = 57600
+        if k == 6:
+            d['garde']['coupe'] = {}
+            d['sante']['couverture']['etat'] = 'inconnue'
+        yield d, wanted, k == 2
+
+
+class Banc:
+    def __init__(self, browser, size, html):
+        self.p = p = browser.new_page(viewport=size, reduced_motion='reduce')
+        p.set_default_timeout(3000)
+        self.pending, self.calls, self.errors = [], [], []
+        p.on('pageerror', lambda e: self.errors.append(str(e)))
+        p.on('console', lambda m: self.errors.append(m.text) if m.type == 'error'
+             and not m.text.startswith('Failed to load resource:') else None)
+        # Reproduire le relais avec des valeurs éphémères, sans accéder au code de la vue.
+        p.add_init_script("""for(const t of ['admin','dkpc','swp','st'])
+          localStorage.setItem('monitoring_'+t+'_token',crypto.randomUUID())""")
+
+        def route(r):
+            req = r.request
+            if req.url == URL and req.is_navigation_request():
+                return r.fulfill(body=html, content_type='text/html; charset=utf-8')
+            self.calls.append((req.method, req.url))
+            if req.url.split('&reprendre')[0].split('?reprendre')[0] not in APIS or not req.headers.get('authorization'):
+                self.errors.append('requête inattendue ou sans autorisation')
+                return r.abort()
+            self.pending.append(r)
+
+        p.route('**/*', route)
+        p.clock.install(time='2026-12-18T13:00:00Z')
+        p.clock.pause_at('2026-12-18T14:00:00Z')
+        p.goto(URL+'#st')
+        self.loc = p.locator
+
+    def wait(self, n):
+        for _ in range(100):
+            if len(self.pending) >= n or self.errors:
+                break
+            self.p.wait_for_timeout(10)
+        assert not self.errors and len(self.pending) == n, (self.errors, self.calls)
+        routes, self.pending = self.pending, []
+        return routes
+
+    def batch(self, lot, first=False):
+        if not first:
+            self.loc('#relire').click()
+        routes = self.wait(4)
+        assert sorted((r.request.method,r.request.url) for r in routes) == sorted(('GET',u) for u in APIS)
+        for i in sorted(range(4), key=lambda i: lot[i].get('lu') if 'data' in lot[i] else NOW):
+            r = next(r for r in routes if r.request.url == APIS[i])
+            self.p.clock.set_system_time(lot[i]['lu'] if 'data' in lot[i] else NOW)
+            if 'data' in lot[i]:
+                r.fulfill(json=lot[i]['data'], headers=CORS)
+            else:
+                r.abort()
+            expect(self.loc('#etat'+str(i))).not_to_contain_text('Lecture en cours')
+        if all(r.get('lu',NOW)<NOW and 'data' in r for r in lot):
+            self.p.clock.set_system_time('2026-12-18T16:29:00Z')
+            self.p.clock.fast_forward(60000)
+        else:
+            self.p.clock.set_system_time(NOW)
+        expect(self.loc('#relire')).to_be_enabled()
+        assert not self.errors and not self.pending, self.errors
+
+    def action(self, sel, i, body, data, conflict=False):
+        p, loc = self.p, self.loc
+        before = len(self.calls)
+        loc(sel).click()
+        geometry(p)
+        loc('#cancel').click()
+        assert not loc('#confirm').is_visible() and len(self.calls) == before
+        loc(sel).click()
+        assert loc('#confirm').is_visible() and len(self.calls) == before
+        loc('#send').click()
+        r, = self.wait(1)
+        req = r.request
+        resume = 'coupure_id' in body
+        url = APIS[i] + (('&' if '?' in APIS[i] else '?')+'reprendre=1' if resume else '')
+        assert req.method == 'POST' and req.url == url and req.post_data_json == body
+        assert req.headers['content-type'] == 'application/json'
+        if conflict:
+            r.fulfill(status=409,json=dict(ok=False),headers=CORS)
+            expect(loc('#notice')).to_have_text('la coupure a changé, recharge et vérifie')
+            assert len(self.calls) == before+1
+            return
+        r.fulfill(json=dict(ok=True, repris=resume, engine=body.get('engine')), headers=CORS)
+        get, = self.wait(1)
+        assert get.request.method == 'GET' and get.request.url == APIS[i]
+        get.fulfill(json=data, headers=CORS)
+        expect(loc('#relire')).to_be_enabled()
+        assert len(self.calls) == before+2
+
+    def check(self, key, expected):
+        assert self.loc('.state').all_inner_texts() == expected, 'verdict '+key
+        if key == 'e':
+            for sel in ['#etat1','#detail > :nth-child(2)']:
+                t = self.loc(sel).inner_text()
+                assert 'injoignable' in t and not re.search(r'\d',t), 'zéro réseau'
+
+    def close(self):
+        assert not self.errors and not self.pending, (self.errors,self.calls)
+        self.p.close()
+
+
+def run(browser, w, h, shots):
+    size = dict(width=w,height=h)
+    ref = browser.new_page(viewport=size, offline=True)
+    ref.goto((REF/'sante-v2.html').as_uri())
+    ref.evaluate('document.fonts.ready')
+    for key in 'abcde':
+        ref.locator('#scenario').select_option(key)
+        expected = ref.locator('.state').all_inner_texts()
+        lot = ref.evaluate('lectures')
+        if key == 'b':
+            assert lot[0]['data'] == json.loads((REF/'donnees/dictokey-stt-engine-reel.json').read_text('utf8'))
+        if w == 412 and key in 'ce':
+            old,new,reason = (("return connu(data)", "return 'fonctionne'", 'verdict c') if key=='c' else
+                              ('aucune lecture valide','0 panne','zéro réseau'))
+            assert HTML.count(old) == 1
+            bad = Banc(browser,size,HTML.replace(old,new))
+            bad.batch(lot, True)
+            try:
+                bad.check(key,expected)
+            except AssertionError as e:
+                assert str(e) == reason
+                print('ROUGE',reason)
+            else:
+                raise AssertionError('sabotage ignoré')
+            bad.close()
+        b = Banc(browser,size,HTML)
+        loc,p = b.loc,b.p
+        b.batch(lot,True)
+        b.check(key,expected)
+        p.evaluate('document.fonts.ready')
+        geometry(p)
+        assert not loc('#scenario').count() and loc('#st footer a').get_attribute('href')=='monitoring-v2.html#st'
+        assert loc('nav a[aria-current]:visible').inner_text().endswith('Santé')
+        limit = h if w>1050 else loc('#dock').bounding_box()['y']
+        bottom = p.evaluate("document.querySelector('#states').getBoundingClientRect().bottom")
+        assert bottom <= limit and p.evaluate('scrollY')==0
+        print(w,key,round(bottom,1),expected)
+        if w != 884 and key in 'acd':
+            shots[w,key] = [Image.open(BytesIO(page.screenshot())).convert('RGB') for page in [ref,p]]
+            # Comparer la bande des 4 lignes après alignement sur son bord haut.
+            bands = []
+            for page,img in zip([ref,p],shots[w,key]):
+                box = page.locator('#states').bounding_box()
+                x,y = round(box['x']),round(box['y'])
+                bands.append(img.crop((x,y,x+round(box['width']),y+round(box['height']))))
+            assert bands[0].size == bands[1].size
+            diff = ImageChops.difference(*bands)
+            changed = sum(n for n, rgb in diff.getcolors(diff.width*diff.height) if rgb != (0,0,0))
+            print('pixels différents dans les 4 lignes',changed,'zone',diff.getbbox())
+            assert changed <= 10, 'écart avec la maquette'
+        if key == 'e':
+            history = ref.evaluate("exemple('a')")
+            history[1]['lu'] = '2026-12-18T14:30:00Z'
+            b.batch(history)
+            b.batch(lot)
+            for sel in ['#etat1','#detail > :nth-child(2)']:
+                text = loc(sel).inner_text()
+                assert 'depuis 16:30 — dernière lecture valide il y a 2 h (14:30)' in text
+                assert not re.search(r'\d',text.replace('16:30','').replace('14:30','').replace('2 h',''))
+        if key == 'b':
+            assert 'collecte démarrée le 18/12 à 16:30' in loc('#etat0').inner_text()
+        if key == 'c':
+            assert '503 à 16:27 UTC' in loc('#etat2').inner_text()
+            b.action('#etat2 button',2,dict(engine='groq',source='dashboard'),ref.evaluate("exemple('a')[2].data"))
+            expect(loc('#etat2 .state')).to_have_text('fonctionne')
+        if key == 'd':
+            body = dict(coupure_id=lot[0]['data']['garde']['coupure_id'])
+            b.action('#etat0 button',0,body,None,True)
+            lot[0]['data']['garde']['coupure_id'] += '-bis'
+            b.batch(lot)
+            body['coupure_id'] += '-bis'
+            b.action('#etat0 button',0,body,ref.evaluate("exemple('a')[0].data"))
+            expect(loc('#etat0 .state')).to_have_text('fonctionne')
+        for summary in loc('#view summary').all():
+            summary.click()
+        geometry(p)
+        detail = loc('#detail').inner_text()
+        assert '2 réponses sans texte' in detail and 'Refus interne · authentification × 1' in detail
+        assert '1 sur 2 prouve l’app' in detail and loc('.source').count() >= 4
+        if key == 'a':
+            assert loc('.age').all_inner_texts() == [f'Lu il y a {n} min' for n in (2,4,1,3)]
+            assert not loc('#fiche0 button,#fiche1 button').count()
+            b.action('#fiche2 button',2,dict(engine='mai2',source='dashboard'),ref.evaluate("exemple('c')[2].data"))
+            lot[3]['data']['moteurs'].append(dict(id='autre',label='Autre'))
+            b.batch(lot)
+            loc('#fiche3 summary').click()
+            b.action('#fiche3 button:last-of-type',3,dict(engine='autre',source='dashboard'),lot[3]['data'])
+            for d, wanted, stale in mutations(lot[2]['data']):
+                jeux = deepcopy(lot)
+                jeux[2] = dict(data=d,lu='2026-12-18T14:30:00Z' if stale else NOW)
+                b.batch(jeux)
+                assert loc('#etat2 .state').inner_text() == wanted, wanted
+            for r in lot:
+                r['lu'] = NOW
+            b.batch(lot)
+            before = len(b.calls)
+            expect(loc('#etat2 .state')).to_have_text('fonctionne')
+            p.clock.fast_forward(14*60000)
+            expect(loc('#etat2 .state')).to_have_text('fonctionne')
+            expect(loc('#etat2')).to_contain_text('Lu il y a 14 min')
+            p.clock.fast_forward(60000)
+            expect(loc('#etat2 .state')).to_have_text('inconnu')
+            p.clock.fast_forward(60000)
+            expect(loc('#etat2 .state')).to_have_text('inconnu')
+            expect(loc('#etat2')).to_contain_text('lu il y a 16 min')
+            assert len(b.calls) == before
+        b.close()
+    ref.close()
+    print(w,'OK 7 mutations, âge 16 min, débordements 0, erreurs JS 0, hors passerelles 0')
+
+
+def planche(shots):
+    out = Image.new('RGB',(3660,3*950),'#34312b')
+    draw = ImageDraw.Draw(out)
+    for row,key in enumerate('acd'):
+        for w,x in [(412,0),(1400,850)]:
+            for i,img in enumerate(shots[w,key]):
+                pos = x+i*(w+4),row*950
+                draw.text(pos, f'{key}   {w} px   '+['MAQUETTE','RENDU'][i], fill='white')
+                out.paste(img,(pos[0],pos[1]+20))
+    out.save(ROOT/'sante-v2-planche.png')
+
+
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True,args=['--disable-background-networking'])
+        print(browser.version)
+        shots = {}
+        for w,h in [(412,915),(884,1000),(1400,900)]:
+            run(browser,w,h,shots)
+        planche(shots)
+        browser.close()
