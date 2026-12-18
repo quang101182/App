@@ -494,13 +494,15 @@ async function proxyMai(request, env, ctx, proKey, plan, trace) {
     const copie = resp.clone();
     daterCout(trace);
     trace.lecture = copie.json();
-    ctx.waitUntil(trace.lecture.then((j) => Promise.all([
-      compterSecondes(env.PRO_KV, app, j && j.durationMilliseconds),
-      coutStt(env.PRO_KV, app, trace, j, 'mai2', Number(j?.durationMilliseconds) / 1000),
-      compterVolume(env.PRO_KV, (Number(j && j.durationMilliseconds) || 0) / 1000, (t) => telegramPanne(env, t)),
-      ajouterHeures(env.PRO_KV, proKey, (Number(j && j.durationMilliseconds) || 0) / 1000),   // v1.31.0
-      ajouterEssai(env.PRO_KV, proKey, (Number(j && j.durationMilliseconds) || 0) / 1000, plan),   // v1.33.0 : plafond à vie de l'essai gratuit (sans effet pour les autres plans)
-    ]), () => coutStt(env.PRO_KV, app, trace, null, 'mai2', 0)).catch(() => {}));
+    try {
+      ctx.waitUntil(trace.lecture.then((j) => Promise.all([
+        compterSecondes(env.PRO_KV, app, j && j.durationMilliseconds),
+        coutStt(env.PRO_KV, app, trace, j, 'mai2', Number(j?.durationMilliseconds) / 1000),
+        compterVolume(env.PRO_KV, (Number(j && j.durationMilliseconds) || 0) / 1000, (t) => telegramPanne(env, t)),
+        ajouterHeures(env.PRO_KV, proKey, (Number(j && j.durationMilliseconds) || 0) / 1000),   // v1.31.0
+        ajouterEssai(env.PRO_KV, proKey, (Number(j && j.durationMilliseconds) || 0) / 1000, plan),   // v1.33.0 : plafond à vie de l'essai gratuit (sans effet pour les autres plans)
+      ]), () => coutStt(env.PRO_KV, app, trace, null, 'mai2', 0)).catch(() => {}));
+    } catch {}
   }
   return new Response(resp.body, {
     status: resp.status,
@@ -532,7 +534,7 @@ async function proxyGroq(request, env, ctx, proKey, plan, trace) {
   if (resp.ok && ctx) {
     daterCout(trace);
     trace.lecture = resp.clone().json();
-    ctx.waitUntil(compterGroq(env, copieReq, trace, proKey, plan).catch(() => {}));
+    try { ctx.waitUntil(compterGroq(env, copieReq, trace, proKey, plan).catch(() => {})); } catch {}
   }
   else if (copieReq.body) copieReq.body.cancel().catch(() => {});   // copie inutile : liberee tout de suite
   return new Response(resp.body, {

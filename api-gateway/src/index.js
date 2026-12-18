@@ -879,10 +879,12 @@ async function proxyMai(request, env, ctx, trace) {
     const copie = res.clone();
     daterCout(trace);
     trace.lecture = copie.json();
-    ctx.waitUntil(trace.lecture.then((j) => Promise.all([
-      compterSecondes(env.GATEWAY_KV, app, j && j.durationMilliseconds),
-      coutStt(env.GATEWAY_KV, app, trace, j, 'mai2', Number(j?.durationMilliseconds) / 1000),
-    ]), () => coutStt(env.GATEWAY_KV, app, trace, null, 'mai2', 0)).catch(() => {}));
+    try {
+      ctx.waitUntil(trace.lecture.then((j) => Promise.all([
+        compterSecondes(env.GATEWAY_KV, app, j && j.durationMilliseconds),
+        coutStt(env.GATEWAY_KV, trace.plateforme, trace, j, 'mai2', Number(j?.durationMilliseconds) / 1000),
+      ]), () => coutStt(env.GATEWAY_KV, trace.plateforme, trace, null, 'mai2', 0)).catch(() => {}));
+    } catch {}
   }
   return res;
 }
@@ -900,6 +902,7 @@ export const APPS_COUT = ['soustitrage', 'jarvis', 'autre'];
 async function bilanCouts(kv) {
   const maintenant = Date.now();
   const audio = new Map(), figes = new Set(), aConsolider = new Map();
+  const definitifAvant = jourParis(0, maintenant - 7200000);
   const vue = {
     get: k => kv.get(k),
     async put(cle, valeur, opts) {
@@ -944,8 +947,11 @@ async function bilanCouts(kv) {
     r.gemini = { s: Math.round(g.s * 10) / 10, u: Math.round(g.u * 1e8) / 1e8, n: g.n };
     const detail = details[jour] ??= { producteur: 'principale',
       couverture: { depuis: null, facturables: null, chiffres: null, sans_prix: null, etat: 'non_couverte' } };
-    detail.u = Math.round(Object.values(r).reduce((u, m) => u + m.u, 0) * 1e8) / 1e8 || null;
-    if (jour < resultat.aujourdhui && !resultat.sante_indisponible) {
+    const total = Math.round(Object.values(r).reduce((u, m) => u + m.u, 0) * 1e8) / 1e8;
+    detail.u = total || (detail.couverture.etat === 'non_couverte' ? null : 0);
+    // Un cj provisoire uniquement Gemini serait pris pour un historique
+    // sans événements au prochain passage. Attendre la clôture définitive.
+    if (jour < definitifAvant && !resultat.sante_indisponible) {
       const metadata = { ...aConsolider.get(cle), r, t: maintenant, detail };
       try { await kv.put(cle, '', { metadata, expirationTtl: 800 * 86400 }); } catch {}
     }
@@ -955,7 +961,7 @@ async function bilanCouts(kv) {
 
 function appStt(request) {
   const h = (request.headers.get('X-Stt-App') || '').toLowerCase();
-  if (APPS_STT[h]) return h;
+  if (Object.hasOwn(APPS_STT, h)) return h;
   return ORIGINES_STT[request.headers.get('Origin') || ''] || 'autre';
 }
 
