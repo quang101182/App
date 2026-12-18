@@ -347,11 +347,12 @@ a.link{display:inline-flex;align-items:center}
 #estimations .duoc{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
 #estimations b,.serie strong{display:block;color:var(--gold);margin:5px 0}
 .series{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:12px}
-.serie{background:#23211e;border:1px solid var(--line);border-radius:8px;padding:14px}
+.serie{min-width:0;background:#23211e;border:1px solid var(--line);border-radius:8px;padding:14px}
 .serie svg{display:block;width:100%;height:72px;color:var(--gold);margin:10px 0}
 .serie circle{fill:currentColor;stroke:none}
 .serie .mesure{padding:7px 0;border-top:1px solid var(--line);font-size:15px}
-.mesure small,.serie span{display:block}
+.serie small{display:block}
+.serie>small{margin:4px 0}
 #liens{overflow-wrap:anywhere}
 #liens .grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px}
 #liens .card{padding:13px 16px;min-height:48px}
@@ -1077,7 +1078,8 @@ async function chargerCout(i,lot){
 
 const sansRaison='raison non fournie par la passerelle'
 const jourFr=d=>dateJour(d)?d.split('-').reverse().join('/'):'date inconnue'
-function estimations(b,j){
+function estimationsAndroid(b,j){
+ if(!b)return `<p id="estimations">Total : inconnu <span class="note">(${sansRaison})</span></p>`
  const m=b?.mois?.[j.slice(0,7)]
  const valide=m?.au===j&&['complete','partielle'].includes(m.etat)&&dateJour(b.date_constantes)
  const prix=x=>Number.isFinite(x)&&x>=0
@@ -1104,14 +1106,14 @@ function latences(b,j){
  const issues={succes:'succès',echec:'échec',indetermine:'indéterminé'}
  const plateformes={mobile:'Android',pc:'PC'}
  const bornes=b.bornes_ms
- const seuils=Array.isArray(bornes)&&bornes.length&&bornes.every((x,i)=>entier(x)&&x>(bornes[i-1]??0))
+ const seuils=Array.isArray(bornes)&&bornes.length===9&&bornes.every((x,i)=>entier(x)&&x>(bornes[i-1]??0))
  const dates=Array.from({length:7},(_,i)=>moins(j,6-i))
  const series=new Map(),etats=[]
  for(const [i,d] of dates.entries()){
    const jour=b.jours[d]
-   if(jour==null)continue
-   const groupes=Array.isArray(jour)?jour:jour.groupes
-   const etat=jour.etat??b.etats?.[d]
+   const etat=jour?.etat??b.etats?.[d]??b.etat_jours?.[d]
+   if(jour==null&&etat==null)continue
+   const groupes=jour==null?[]:Array.isArray(jour)?jour:jour.groupes
    if(etat==='indisponible'){etats[i]=etat;continue}
    if(!liste(groupes)||etat!=null&&!['complete','partielle'].includes(etat))return invalide
    etats[i]=etat??(dateJour(b.depuis)&&d<=b.depuis?'partielle':null)
@@ -1124,8 +1126,8 @@ function latences(b,j){
      points[i]=g
    }
  }
- const sec=ms=>(ms/1000).toLocaleString('fr-FR',{maximumFractionDigits:6})+' s'
- const histogramme=g=>seuils&&Array.isArray(g.histogramme)&&g.histogramme.length===bornes.length+1&&
+ const sec=ms=>ms>0&&ms<.001?'&lt; 0,000001 s':(ms/1000).toLocaleString('fr-FR',{maximumFractionDigits:6})+' s'
+ const histogramme=g=>seuils&&g.p95_ms!==null&&Array.isArray(g.histogramme)&&g.histogramme.length===bornes.length+1&&
    g.histogramme.every(entier)&&g.histogramme.reduce((a,x)=>a+x,0)===g.n
  function tranche(lot,n){
    if(!lot.every(histogramme))return 'tranche indisponible'
@@ -1157,12 +1159,12 @@ function latences(b,j){
  function serie([titre,points]){
    const lot=points.filter(mesure)
    const partiel=lot.length<7||etats.includes('partielle')
-   return `<article class="serie"><strong>${titre}</strong>
+   return `<section class="serie"><strong>${titre}</strong>
     <small>7 jours · ${lot.length}/7 mesurés${partiel?' · résultats partiels':''}</small>
     ${lot.length?chiffres(lot):'Aucune mesure exploitable'}
     ${courbe(points)}
     ${points.map((g,i)=>`<div class="mesure">${dateFr(dates[i])}${i===6?' en cours':''}${etats[i]==='partielle'?' · chiffres partiels':''} · ${mesure(g)?chiffres([g]):
-      etats[i]==='indisponible'?'indisponible':!g?'mesure absente':g.n===0?'trafic nul · n = 0':'mesure invalide'}</div>`).join('')}</article>`
+      etats[i]==='indisponible'?'indisponible':!g?'mesure absente':g.n===0?'trafic nul · n = 0':'mesure invalide'}</div>`).join('')}</section>`
  }
  return `<p>DictoKey · ${jourFr(b.debut)} au ${jourFr(j)} en cours · Paris</p>
  <p class="note">Moyenne des durées observées · n = nombre de mesures. P95 indique la tranche du 95e centile.</p>
@@ -1312,7 +1314,7 @@ function blocCouts(){
  const groupe=(id,nom,l)=>ligne(l,id,nom,periodes,true)+l.map(a=>ligne([a],a.id,a.nom,periodes)).join('')
  const titre=new Date(j).toLocaleDateString('fr-FR',{month:'long',year:'numeric',timeZone:'Europe/Paris'})
  return `<div class="row"><h2>Coûts</h2><small>USD · Paris · ${fr(j)}</small></div>
- ${estimations(sources.Android?.aujourdhui===j?sources.Android.estimations:null,j)}
+ ${estimationsAndroid(sources.Android?.aujourdhui===j?sources.Android.estimations:null,j)}
  ${erreurs.length?`<p class="red">Cumuls indisponibles<br>${erreurs.join('<br>')}</p>`:''}
  ${pertes.length?'<p class="alerte">'+pertes.join('<br>')+'</p>':''}
  <div class="reperes">
@@ -2469,11 +2471,11 @@ function chainesLiens(){
  return '<section><h2>Chaînes YouTube</h2><div class="grille">'+chaines.map(c=>{
    const id=encodeURIComponent(c.id)
    const couleur=/^#[0-9a-f]{6}$/i.test(c.color)?c.color:'var(--gold)'
-   return `<article class="card chaine" style="--accent:${couleur}"><strong>${safeText(c.app)}</strong>
+   return `<div class="card chaine" style="--accent:${couleur}"><strong>${safeText(c.app)}</strong>
    <small>${safeText(c.handle||'')} · depuis le ${dateListe(c.opened)}</small>
    <a href="https://www.youtube.com/channel/${id}/videos" ${onglet}>▶ Chaîne</a>
    <a href="https://studio.youtube.com/channel/${id}/analytics/tab-overview/period-default" ${onglet}>Studio ↗</a>
-   ${c.decision?`<small>${safeText(c.decision)}</small>`:''}</article>`
+   ${c.decision?`<small>${safeText(c.decision)}</small>`:''}</div>`
  }).join('')+'</div></section>'
 }
 
@@ -2488,7 +2490,7 @@ function comptesLiens(src){
    <small>Projet · ${safeText(c.projet??'?')}</small><small>Connexion · ${safeText(c.cx??'?')}</small>
    <span class="${['','red','alerte','note'][rang(c)]}">${safeText(c.etat??'?')}</span>
    ${c.note?`<small>${safeText(c.note)}</small>`:''}<small>Vérifié · ${safeText(c.v??'?')}</small></li>`).join('')
- return `<section><h2>Mes comptes</h2><p class="note">${comptes.length} comptes · ${nombre(0)} actifs · ${nombre(1)} à supprimer · ${nombre(2)} à vérifier · inventaire du ${dateListe(src.maj)}</p>
+ return `<section><h2>Mes comptes</h2><p class="note">${comptes.length} compte${comptes.length===1?'':'s'} · ${nombre(0)} actif${nombre(0)===1?'':'s'} · ${nombre(1)} à supprimer · ${nombre(2)} à vérifier · inventaire du ${dateListe(src.maj)}</p>
    <ul class="grille">${lignes}</ul><p class="note">Source privée · « en ligne » = relu sur la plateforme · « mémoire » = d’après nos notes, à relire.</p></section>`
 }
 

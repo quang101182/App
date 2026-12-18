@@ -1,4 +1,4 @@
-﻿"""Santé-3 sur les 11 lectures interceptées du banc Santé."""
+"""Santé-3 sur les 11 lectures interceptées du banc Santé."""
 from io import BytesIO
 from sys import argv
 from PIL import Image
@@ -79,8 +79,7 @@ def run(browser, w, h, html=HTML, shots=None):
     read()
     assert '8 s · n = 1' in series.inner_text() and 'Max 9 s' not in series.inner_text()
     assert series.locator('circle').count() == 4 and series.locator('line').count() == 1
-    if shots is not None and w != 884:
-        shots[w] = [capture(b.p, s) for s in ('#estimations', '#latences')]
+    assert series.locator('svg').bounding_box()['width'] >= 280
     month.update(etat='partielle', total_android=dict(complet=False, usd=None, raison='b4_incomplet'))
     month['mobile']['llm'].update(disponible=False, succes=None, echecs=None, usd=None)
     days[DAYS[0]][0].update(histogramme=[0]*10, p95_ms=None)
@@ -99,9 +98,30 @@ def run(browser, w, h, html=HTML, shots=None):
     assert 'raison non fournie' in est and 'Latences indisponibles · raison non fournie' in text
     lat.update(disponible=True, fin=DAYS[0])
     assert 'Réponse de latences invalide' in read()[1]
-    assert len(b.calls) == 66
+    # 7 histogrammes complets, avec 1 valeur haute sur 20 (rang 19).
+    full = source()
+    full['latences']['jours'] = {d: [group(3, 500)] for d in DAYS[:-1]}
+    full['latences']['jours'][DAYS[-1]] = [group(1, 15000)]
+    full['latences']['jours'][DAYS[0]] = [group(4, 500)]
+    full['estimations']['mois']['2026-12']['total_android']['usd'] = .432173
+    costs['Android'] = full
+    est, _ = read()
+    assert '0,432173 $' in est and '7/7 mesurés' in series.inner_text()
+    assert '1,225 s · n = 20' in series.inner_text() and 'Max 15 s · P95 · [0,5 s – 0,8 s[' in series.inner_text()
+    assert series.locator('line').count() == 6
+    assert len(b.calls) == 77
+    if shots is not None and w != 884:
+        # Lot distinct de la planche, 2 séries et 1 trou.
+        demo = source()
+        demo['latences']['jours'] = {
+            day: [group(3, ms), group(2, 1200+i*70, 'rewrite', 'succes', 'pc')]
+            for i, (day, ms) in enumerate(zip(DAYS, [810, 920, None, 1750, 900, 630, 780])) if ms}
+        costs['Android'] = demo
+        read()
+        shots[w] = [capture(b.p, s) for s in ('#estimations', '#latences')]
+        assert len(b.calls) == 88
     b.close()
-    print(w, '6 lots, 66 GET simulés, 0 débordement, 0 erreur JS, 0 requête imprévue')
+    print(w, len(b.calls), 'GET simulés, 0 débordement, 0 erreur JS, 0 requête imprévue')
 
 
 if __name__ == '__main__':

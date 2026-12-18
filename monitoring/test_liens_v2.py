@@ -1,4 +1,4 @@
-﻿"""Répertoire simulé. --planche inclut le banc Santé-3."""
+"""Répertoire simulé. --planche inclut le banc Santé-3."""
 import json
 import re
 from sys import argv
@@ -31,6 +31,10 @@ def run(browser, w, h, html, shots):
         p.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
         p.add_init_script('Object.assign(window,'+json.dumps(PRIVATE if case == 'rempli' else EMPTY)+')')
         page = html
+        if case == 'rempli' and shots is not None:
+            demo = [dict(app=name, id='demo', handle='Démonstration', opened='2026-12-10',
+                         decision='Préparer le prochain épisode') for name in ('Atlas', 'Le jardin', 'Boussole')]
+            page = re.sub(r'const YT_CHANNELS = .*?\];', 'const YT_CHANNELS = '+json.dumps(demo, ensure_ascii=False)+';', html, flags=re.S)
         if case == 'aucune':
             page = re.sub(r'const YT_CHANNELS = .*?\];', 'const YT_CHANNELS = [];', html, flags=re.S)
         def route(r):
@@ -67,10 +71,8 @@ def run(browser, w, h, html, shots):
                 assert titles[3:] == ['Projets hors Se7en AI', 'Chaînes YouTube', 'Mes comptes']
                 assert 'Atelier <bleu>' in loc('#liens').inner_text()
                 assert 'Directe' in loc('#liens li').first.inner_text() and loc('#liens li').count() == 2
-                assert '1 actifs · 0 à supprimer · 1 à vérifier' in loc('#liens').inner_text()
+                assert '1 actif · 0 à supprimer · 1 à vérifier' in loc('#liens').inner_text()
                 if shots is not None and w != 884:
-                    # La planche ne contient que les données du banc.
-                    loc('#liens .chaine').evaluate_all('aa=>aa.slice(0,3).forEach(a=>a.remove())')
                     shots[w].append(capture(p, '#liens'))
             else:
                 assert titles[3:] == (['Chaînes YouTube'] if case == 'vide' else []), 'injection'
@@ -88,7 +90,7 @@ def planche(shots):
         col = Image.new('RGB', (w, 80+sum(i.height for i in parts)), '#151412')
         draw = ImageDraw.Draw(col)
         y = 0
-        for label, images in [('SANTE 3', health), ('LIENS - exemples fictifs, 3 chaînes publiques masquées', [links])]:
+        for label, images in [('SANTE 3', health), ('LIENS - exemples fictifs, 3 chaînes publiques simulées', [links])]:
             draw.text((10, y+10), f'{w} px    {label}', fill='#f4cf89')
             y += 40
             for im in images:
