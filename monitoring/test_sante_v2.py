@@ -6,7 +6,7 @@ import json
 import subprocess
 import sys
 import re
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageChops
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parent
@@ -109,9 +109,11 @@ class Banc:
             else:
                 r.abort()
             expect(self.loc('#etat'+str(i))).not_to_contain_text('Lecture en cours')
-        self.p.clock.set_system_time('2026-12-18T16:29:00Z')
-        self.p.clock.fast_forward(60000)
-        self.p.clock.set_system_time(NOW)
+        if all(r.get('lu',NOW)<NOW and 'data' in r for r in lot):
+            self.p.clock.set_system_time('2026-12-18T16:29:00Z')
+            self.p.clock.fast_forward(60000)
+        else:
+            self.p.clock.set_system_time(NOW)
         expect(self.loc('#relire')).to_be_enabled()
         assert not self.errors and not self.pending, self.errors
 
@@ -194,6 +196,26 @@ def run(browser, w, h, shots):
         print(w,key,round(bottom,1),expected)
         if w != 884 and key in 'acd':
             shots[w,key] = [Image.open(BytesIO(page.screenshot())).convert('RGB') for page in [ref,p]]
+            # Comparer la bande des 4 lignes après alignement sur son bord haut.
+            bands = []
+            for page,img in zip([ref,p],shots[w,key]):
+                box = page.locator('#states').bounding_box()
+                x,y = round(box['x']),round(box['y'])
+                bands.append(img.crop((x,y,x+round(box['width']),y+round(box['height']))))
+            assert bands[0].size == bands[1].size
+            diff = ImageChops.difference(*bands)
+            changed = sum(n for n, rgb in diff.getcolors(diff.width*diff.height) if rgb != (0,0,0))
+            print('pixels différents dans les 4 lignes',changed,'zone',diff.getbbox())
+            assert changed <= 10, 'écart avec la maquette'
+        if key == 'e':
+            history = ref.evaluate("exemple('a')")
+            history[1]['lu'] = '2026-12-18T14:30:00Z'
+            b.batch(history)
+            b.batch(lot)
+            for sel in ['#etat1','#detail > :nth-child(2)']:
+                text = loc(sel).inner_text()
+                assert 'depuis 16:30 — dernière lecture valide il y a 2 h (14:30)' in text
+                assert not re.search(r'\d',text.replace('16:30','').replace('14:30','').replace('2 h',''))
         if key == 'b':
             assert 'collecte démarrée le 18/12 à 16:30' in loc('#etat0').inner_text()
         if key == 'c':
@@ -215,6 +237,7 @@ def run(browser, w, h, shots):
         assert '2 réponses sans texte' in detail and 'Refus interne · authentification × 1' in detail
         assert '1 sur 2 prouve l’app' in detail and loc('.source').count() >= 4
         if key == 'a':
+            assert loc('.age').all_inner_texts() == [f'Lu il y a {n} min' for n in (2,4,1,3)]
             assert not loc('#fiche0 button,#fiche1 button').count()
             b.action('#fiche2 button',2,dict(engine='mai2',source='dashboard'),ref.evaluate("exemple('c')[2].data"))
             lot[3]['data']['moteurs'].append(dict(id='autre',label='Autre'))
@@ -231,7 +254,12 @@ def run(browser, w, h, shots):
             b.batch(lot)
             before = len(b.calls)
             expect(loc('#etat2 .state')).to_have_text('fonctionne')
-            p.clock.fast_forward(16*60000)
+            p.clock.fast_forward(14*60000)
+            expect(loc('#etat2 .state')).to_have_text('fonctionne')
+            expect(loc('#etat2')).to_contain_text('Lu il y a 14 min')
+            p.clock.fast_forward(60000)
+            expect(loc('#etat2 .state')).to_have_text('inconnu')
+            p.clock.fast_forward(60000)
             expect(loc('#etat2 .state')).to_have_text('inconnu')
             expect(loc('#etat2')).to_contain_text('lu il y a 16 min')
             assert len(b.calls) == before

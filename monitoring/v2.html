@@ -599,7 +599,7 @@ function motif(r){
 }
 function bascules(d,i){
   return (d.moteurs||[]).map((m,k)=>m.id===d.engine?'':
-    `<br><button data-ligne="${i}" data-choix="${k}">Basculer sur ${court(m.id)}</button>`).join('')
+    `<br><button data-ligne="${i}" data-choix="${k}">Basculer sur ${m.id==='mai2'||m.id==='groq'?court(m.id):safeText(m.label||m.id)}</button>`).join('')
 }
 function ligne(r,i){
   const v=verdict(r),d=r.data
@@ -610,7 +610,7 @@ function ligne(r,i){
   if(g?.qualite_collecte==='degradee')html+=demarrage(d)?
     `<small class="wide">collecte démarrée le ${date(d.sante.couverture.depuis)}</small>`:
     '<small class="wide warn">collecte incomplète</small>'
-  if(c)html+=`<div class="incident">${jour(c.at)} · ${z(c.at)} UTC · ${volume(c.heures*3600)} à l’arrêt<br>
+  if(c)html+=`<div class="incident">${jour(c.at)} · ${z(c.at)} UTC · ${Number.isFinite(c.heures)?volume(c.heures*3600):'volume inconnu'} à l’arrêt<br>
     <small>${portees[i]}</small><br>${g.reprise_possible && g.coupure_id?`<button data-reprise="${i}">Reprendre</button>`:'Reprise indisponible'}</div>`
   if(v==='cassé'){
     const x=d.sante.groupes.find(x=>x.moteur===d.engine && panne(x))
@@ -645,15 +645,15 @@ function fiche(r,i){
   if(verdict(r)==='inconnu')return `<div class="card"><strong>${noms[i]}</strong><p>${motif(r)}</p></div>`
   const d=r.data,s=d.sante,g=d.garde,c=d.changed,e=d.last_error
   const autres=(d.moteurs||[]).filter(m=>m.id!==d.engine)
-  return `<details class="card" id="fiche${i}"><summary><span>${noms[i]}<small>${safeText(d.label)} · ${d.par_defaut?'valeur de repli':'configuré'}</small></span>${chevron}</summary>
+  return `<details class="card" id="fiche${i}"><summary><span>${noms[i]}<small>${safeText(d.label||d.engine)} · ${d.par_defaut?'valeur de repli':'configuré'}</small></span>${chevron}</summary>
     <p>${portees[i]}${i===3?' · personnel':' · production'}</p>
     <p class="gray">Couverture observée depuis le ${date(s.couverture.depuis)} (Paris). Les comptes portent sur la période observée uniquement.</p>
     ${s.hors_perimetre?'<p>'+s.hors_perimetre.map(x=>({assemblyai:'AssemblyAI non suivi',deepgram:'Deepgram non suivi',audio_non_reconnu:'audio non reconnu exclu'}[x])).join(' · ')+'</p>':''}
     ${g?.seuil_s?`<p>Jour UTC · ${volume(g.compteur_s)} au total<br>Retenu depuis la base · ${volume(g.retenu_s)} sur ${volume(g.seuil_s)}</p>`:''}
-    ${g?.coupe?g.coupe.seuilHeures?'Seuil historique '+g.coupe.seuilHeures+' h':source('garde.coupe.seuilHeures'):''}
+    ${g?.coupe?g.coupe.seuilHeures?'Seuil historique '+safeText(g.coupe.seuilHeures)+' h':source('garde.coupe.seuilHeures'):''}
     ${s.groupes.map(route).join('')}
-    ${autres.filter(m=>!s.groupes.some(x=>x.moteur===m.id)).map(m=>`<p class="absent">${safeText(m.label)} · aucun événement</p>`).join('')}
-    ${s.groupes.some(x=>x.moteur===d.engine)?'':`<p class="absent">${safeText(d.label)} · aucun événement</p>`}
+    ${autres.filter(m=>!s.groupes.some(x=>x.moteur===m.id)).map(m=>`<p class="absent">${safeText(m.label||m.id)} · aucun événement</p>`).join('')}
+    ${s.groupes.some(x=>x.moteur===d.engine)?'':`<p class="absent">${safeText(d.label||d.engine)} · aucun événement</p>`}
     ${c?`<p>${date(c.at)} · ${court(c.from)} → ${court(c.to)} · ${safeText(c.source)}</p>`:''}
     ${e?`<p>Historique MAI · ${date(e.ts)} · HTTP ${safeText(e.status)} · erreur interne</p>`:''}
     ${d.exceptions_fixes?`<p>Exceptions Groq · ${safeText(d.exceptions_fixes.langues_groq.join(', '))} · ${safeText(d.exceptions_fixes.formats_groq)}</p>`:''}
@@ -666,6 +666,9 @@ const specs=['dk','dkpc','swp','jarvis'].map(id=>catalogue.find(s=>s.key==='engi
 const view=$('#view')
 function render(){
   const ouverts=[...view.querySelectorAll('details[open]')].map(e=>e.id)
+  const focus=document.activeElement
+  const parent=view.contains(focus)&&focus.closest('[id]')
+  const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
   $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.1.0'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
@@ -689,6 +692,7 @@ function render(){
     <p>Bannières OEM signalées · 7 jours clos · 1 par appareil et par jour · 15 marques au plus</p>${source('ga.attribution_v2617.oem_kill_brand')}
     <p>Langues renseignées · toutes plateformes · 7 jours UTC · nombre et part des langues connues · au-delà de 8 langues, les 7 premières et Autres</p>${source('mon.summary.transcribe.top_langs')}</details>`
   for(const id of ouverts)if(document.getElementById(id))document.getElementById(id).open=true
+  if(index>=0)document.getElementById(parent.id)?.querySelectorAll('button,summary')[index]?.focus({preventScroll:true})
   $('#relire').disabled=action||lectures.some(r=>r.attente)
   if(action)view.querySelectorAll('button').forEach(b=>b.disabled=true)
 }
@@ -699,6 +703,7 @@ function valide(d){
     (!d.moteurs || liste(d.moteurs)&&d.moteurs.every(m=>typeof m.id==='string'&&m.id.trim())) &&
     (!d.exceptions_fixes || Array.isArray(d.exceptions_fixes.langues_groq)) &&
     (!d.garde?.coupe || d.sante?.couverture?.etat!=='observee' || Number.isFinite(Date.parse(d.garde.coupe.at))) &&
+    (d.sante?.hors_perimetre==null || Array.isArray(d.sante.hors_perimetre)) &&
     liste(d.sante?.groupes) && d.sante.groupes.every(x=>['30min','aujourdhui','hier'].every(k=>{
       const w=x[k],e=w?.derniere_erreur
       return nombres(w,'tentatives','succes','echecs_techniques','quotas_fournisseur','indetermines') &&
@@ -710,7 +715,7 @@ async function charger(i,lot){
   const row=token?await lire({...spec,valide},token):null
   if(lot!==generation)return
   lectures[i]=row?.donnees?{data:row.donnees,lu:new Date(row.date).toISOString()}:
-    {erreur:token?'injoignable ou réponse invalide':'accès indisponible',tentative:row?.tentative,lu:lectures[i].lu}
+    {erreur:token?'injoignable ou réponse invalide':'accès indisponible',tentative:row?.tentative??Date.now(),lu:lectures[i].lu}
   render()
 }
 function relire(){
