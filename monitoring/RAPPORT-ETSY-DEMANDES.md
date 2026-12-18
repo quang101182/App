@@ -1,0 +1,12 @@
+# Etsy et demandes · v2-1.8.0
+
+Branche `etsy-v2` · commits locaux `5e7dbd4`, `59b9b80`, `2a90a4b`. Aucun déploiement. Données Etsy exclusivement fictives dans les essais.
+
+- TENUE — `python test_v2_accueil.py` contrôle les entrées 06 Acquisition, 07 Boutique Etsy, 08 Santé et 09 à 11 pour les archives. Sans injection, le menu reste actif, l’onglet signale l’absence de relevé et le résumé disparaît.
+- TENUE — `python test_etsy_v2.py` passe 7 cas à chacune des 3 largeurs (412, 884, 1 400 px). Injection absente, illisible ou sans boutique, indicateurs manquants « indisponible », zéro explicite conservé, visites 120 → 321. Alerte absente à 14 jours, présente à 15. 0 erreur JS, 0 débordement, 0 requête hors simulation. Accès direct à #etsy sans requête, 12 GET identiques dans le même ordre sur l’accueil.
+- TENUE — même banc, soldes fictifs +0,20 €, +9,50 €, −18,40 € et total −8,70 € sur les 2 écrans. Sans bilan exploitable, le résumé indique « — ». Fil replié à l’arrivée puis contrôle de 40 cellules. À 412 px, `../../verification/monitoring/etsy-resume.png` montre le total, la date et le triangle sur 1 ligne. Dans `../../verification/monitoring/etsy-fil.png`, les 4 colonnes sont présentes et la vente du 01/12 détaille ses frais.
+- TENUE — `python test_acq_v2.py` passe 4 états par largeur. Cas b, `../../verification/monitoring/acq-b.png` montre à gauche l’ancienne maquette « Intervenir » et à droite « Surveiller », 1 demande, l’explication du marquage manuel et la file dépliée. Cas combiné à 412 px, le compteur indisponible garde le niveau 2 et la file conserve 7 demandes.
+- TENUE — 2 sabotages en mémoire. `python test_etsy_v2.py` force le bloc sans injection, échoue sur « garde onglet » puis restaure. Pour Acquisition, `python -c "import banc_suivi as b, test_acq_v2 as t; b.HTML=b.HTML.replace('if(waiting)issues.push([1','if(waiting)issues.push([3'); b.run('acq',t.MATRIX,'')"` échoue sur « Intervenir » à 412 px. Relance normale verte.
+- TENUE — 10 codes de sortie 0. Rejeu depuis monitoring avec `Get-ChildItem test_*v2*.py | ForEach-Object { python $_.Name; Write-Output $LASTEXITCODE }`. Accueil, Etsy, Acquisition, Santé, Santé-3, Azure, DictoKey, PC, SWP et liens. Exécution dans `../../verification/monitoring` pour préserver les planches du dépôt, 0 différence sur les fichiers Python et v2.html avec `Get-FileHash`. Journaux locaux `*.final.log`. `git diff 57d2f67 --check` sans erreur.
+
+19/12/2026 · Paris · `Get-Date` de 00:27:24 à 00:33:18, 354 s jusqu’au rapport.
