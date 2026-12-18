@@ -76,7 +76,7 @@ def run(view, matrix, loss):
     draw = ImageDraw.Draw(board)
     for i,k in enumerate('ab'):
         for w,x in [(412,0),(1400,836)]:
-            ref = ROOT.parents[1]/'dictokey'/(view+'-v2')/f'{w}-{k}.png'
+            ref = ROOT.parents[1]/'dictokey'/'conception'/'tdb'/(view+'-v2')/f'{w}-{k}.png'
             for j,img in enumerate([Image.open(ref),shots[w,k]]):
                 pos = x+j*(w+5), i*940
                 draw.text(pos,f'{k.upper()}    {w} px    '+['MAQUETTE','RENDU'][j],fill='white')
@@ -136,7 +136,7 @@ def check(browser,view,matrix,loss,w,h,shots):
         values = [loc('#'+s).inner_text().strip() for s in ('level','reason','action','number')]
         assert values[0]==LEVELS[level] and title in values[1] and action in values[2] and n==values[3],values
         assert loc('#verdict').get_attribute('data-cause')==cause
-        assert 'v2-1.4.0' in loc('#date').inner_text()
+        assert 'v2-1.5.0' in loc('#date').inner_text()
         assert 'simulé' not in loc('#suivi').text_content()
         assert loc('#reads .line').count()==len(responses)
         assert all('18:4' in s for s in loc('#reads .line').all_text_contents())

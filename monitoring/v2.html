@@ -343,6 +343,27 @@ h3{font-size:17px;margin:14px 0 6px}
 #reload{border:1px solid #62543d;border-radius:6px;min-height:44px;padding:0 12px;color:var(--gold);font-size:14px}
 a.link{display:inline-flex;align-items:center}
 }
+#estimations,#latences{overflow-wrap:anywhere}
+#estimations .duoc{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+#estimations b,.serie strong{display:block;color:var(--gold);margin:5px 0}
+.series{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:12px}
+.serie{min-width:0;background:#23211e;border:1px solid var(--line);border-radius:8px;padding:14px}
+.serie svg{display:block;width:100%;height:72px;color:var(--gold);margin:10px 0}
+.serie circle{fill:currentColor;stroke:none}
+.serie .mesure{padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.serie small{display:block}
+.serie>small{margin:4px 0}
+#liens{overflow-wrap:anywhere}
+#liens .grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px}
+#liens .card{padding:13px 16px;min-height:48px}
+#liens small{display:block;margin-top:4px}
+#liens .archives .card{background:transparent;color:var(--dim);border-color:var(--line)}
+#liens .archives h2{color:var(--dim);font-size:23px}
+#liens .archives a:hover{color:var(--gold)}
+#liens .chaine{border-top:2px solid var(--accent,var(--gold))}
+#liens .chaine a{display:inline-flex;align-items:center;min-height:44px;color:var(--gold);padding-right:20px}
+#liens ul{padding:0;list-style:none}
+#liens .note{margin:12px 0}
 </style>
 <body>
 <aside><div class="brand">Se7en AI</div><h2>Index</h2><nav></nav></aside>
@@ -371,7 +392,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.4.0</p>
+<p class="note version">v2-1.5.0</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -381,6 +402,7 @@ a.link{display:inline-flex;align-items:center}
 <nav id="dock" aria-label="Accès rapide"></nav>
 <dialog aria-label="Tous les écrans"><div class="row"><h2>Tous les écrans</h2><button id="close">Fermer</button></div><nav></nav></dialog>
 <dialog id="confirm" aria-labelledby="question"><h2 id="question"></h2><p></p><div class="row"><button id="cancel">Annuler</button><button id="send">Confirmer</button></div></dialog>
+<main id="liens" hidden></main>
 <main id="suivi" hidden></main>
 <main id="dk" hidden></main>
 <template id="dkTemplate">
@@ -413,13 +435,13 @@ const screens = {
 }
 
 const titresSuivi={dkpc:'DictoKey PC',swp:screens.swp,acq:screens.acq}
-const moderne=id=>['st','dk',...Object.keys(titresSuivi)].includes(id)
+const moderne=id=>['st','dk','liens',...Object.keys(titresSuivi)].includes(id)
 const menu = Object.entries(screens).map(([id,name],i) =>
   (id==='factory'?'<h2>Archives</h2>':'')+'<a class="entry" href="#'+id+'"><i>'+
   String(i+1).padStart(2,'0')+'</i>'+name+(i&&!moderne(id)?'<small>ancien écran</small>':'')+'</a>'
 ).join('')+'<a class="entry" href="monitoring-v2.html#st"><i>11</i>coûts (ancien écran)</a>'+
   '<a class="entry" href="monitoring-v2.html#dk"><i>12</i>DictoKey (ancien écran)</a>'+
-  Object.entries(titresSuivi).map(([id,name],i)=>`<a class="entry" href="monitoring-v2.html#${id}"><i>${13+i}</i>${name} (ancien écran)</a>`).join('')
+  Object.entries({...titresSuivi,liens:screens.liens}).map(([id,name],i)=>`<a class="entry" href="monitoring-v2.html#${id}"><i>${13+i}</i>${name} (ancien écran)</a>`).join('')
 $('aside nav').innerHTML = $('dialog nav').innerHTML = menu
 $('#dock').innerHTML = '<a href="#home">'+icon('M3 10 12 3l9 7v11h-7v-7h-4v7H3z')+'Accueil</a>'+
   '<a href="#dk">'+icon('M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1m-7 8v4')+'DictoKey</a>'+
@@ -701,7 +723,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.4.0'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.5.0'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1054,6 +1076,101 @@ async function chargerCout(i,lot){
   render()
 }
 
+const sansRaison='raison non fournie par la passerelle'
+const jourFr=d=>dateJour(d)?d.split('-').reverse().join('/'):'date inconnue'
+function estimationsAndroid(b,j){
+ if(!b)return `<p id="estimations">Total : inconnu <span class="note">(${sansRaison})</span></p>`
+ const m=b?.mois?.[j.slice(0,7)]
+ const valide=m?.au===j&&['complete','partielle'].includes(m.etat)&&dateJour(b.date_constantes)
+ const prix=x=>Number.isFinite(x)&&x>=0
+ const usd=x=>x.toLocaleString('fr-FR',{maximumFractionDigits:8})+' $'
+ const connu=f=>valide&&f?.disponible===true&&prix(f.usd)&&prix(f.usd_par_appel)&&entier(f.succes)
+ const t=m?.au===j?m.total_android:null
+ const raison=typeof t?.raison==='string'&&t.raison?safeText(t.raison):sansRaison
+ const complet=t?.complet===true&&prix(t.usd)&&m.etat==='complete'&&connu(m.mobile?.llm)&&connu(m.mobile?.traduction)
+ const famille=(titre,f)=>`<div>${titre}${connu(f)?
+   `<b>${usd(f.usd)} estimé</b><small>${f.succes} succès · ${usd(f.usd_par_appel)} par appel</small>`:
+   `<b>Indisponible</b><small>${sansRaison}</small>`}</div>`
+ return `<section id="estimations"><h3>DictoKey Android · mois en cours</h3>
+ <small>Constantes du ${jourFr(b?.date_constantes)}${valide&&m.etat==='partielle'?' · estimations partielles':''}</small>
+ <div class="duoc"><div>Transcription et texte<b>${complet?'Total estimé · '+usd(t.usd):'Total : inconnu'}</b>
+ ${complet?'':'<small>'+raison+'</small>'}</div>
+ ${famille('Réécriture et correction',m?.mobile?.llm)}${famille('Traduction',m?.mobile?.traduction)}</div></section>`
+}
+
+function latences(b,j){
+ if(!b||b.disponible===false)return `<p>Latences indisponibles · ${sansRaison}</p>`
+ const invalide='<p>Réponse de latences invalide</p>'
+ if(b.disponible!==true||b.fin!==j||b.debut!==moins(j,6)||!objet(b.jours))return invalide
+ const operations={transcribe:'Dictée',rewrite:'Réécriture',correct:'Correction',translate:'Traduction'}
+ const issues={succes:'succès',echec:'échec',indetermine:'indéterminé'}
+ const plateformes={mobile:'Android',pc:'PC'}
+ const bornes=b.bornes_ms
+ const seuils=Array.isArray(bornes)&&bornes.length===9&&bornes.every((x,i)=>entier(x)&&x>(bornes[i-1]??0))
+ const dates=Array.from({length:7},(_,i)=>moins(j,6-i))
+ const series=new Map(),etats=[]
+ for(const [i,d] of dates.entries()){
+   const jour=b.jours[d]
+   const etat=jour?.etat??b.etats?.[d]??b.etat_jours?.[d]
+   if(jour==null&&etat==null)continue
+   const groupes=jour==null?[]:Array.isArray(jour)?jour:jour.groupes
+   if(etat==='indisponible'){etats[i]=etat;continue}
+   if(!liste(groupes)||etat!=null&&!['complete','partielle'].includes(etat))return invalide
+   etats[i]=etat??(dateJour(b.depuis)&&d<=b.depuis?'partielle':null)
+   for(const g of groupes){
+     if(!Object.hasOwn(operations,g.operation)||!Object.hasOwn(issues,g.issue)||!Object.hasOwn(plateformes,g.plateforme))return invalide
+     const titre=[operations[g.operation],plateformes[g.plateforme],issues[g.issue]].join(' · ')
+     if(!series.has(titre))series.set(titre,Array(7).fill(null))
+     const points=series.get(titre)
+     if(points[i])return invalide
+     points[i]=g
+   }
+ }
+ const sec=ms=>ms>0&&ms<.001?'&lt; 0,000001 s':(ms/1000).toLocaleString('fr-FR',{maximumFractionDigits:6})+' s'
+ const histogramme=g=>seuils&&g.p95_ms!==null&&Array.isArray(g.histogramme)&&g.histogramme.length===bornes.length+1&&
+   g.histogramme.every(entier)&&g.histogramme.reduce((a,x)=>a+x,0)===g.n
+ function tranche(lot,n){
+   if(!lot.every(histogramme))return 'tranche indisponible'
+   let cumul=0
+   for(let i=0;i<=bornes.length;i++){
+     for(const g of lot)cumul+=g.histogramme[i]
+     if(cumul*100>=95*n)return 'P95 · '+(i===bornes.length?'≥ '+sec(bornes[i-1]):
+       '['+sec(bornes[i-1]??0)+' – '+sec(bornes[i])+'[')
+   }
+ }
+ const mesure=g=>g&&entier(g.n)&&g.n>0&&entier(g.somme_ms)&&entier(g.max_ms)&&
+   g.max_ms<=g.somme_ms&&g.somme_ms<=g.n*g.max_ms
+ function chiffres(lot){
+   const n=lot.reduce((a,g)=>a+g.n,0)
+   const somme=lot.reduce((a,g)=>a+g.somme_ms,0)
+   return `${sec(somme/n)} · n = ${n}<small>Max ${sec(Math.max(...lot.map(g=>g.max_ms)))} · ${tranche(lot,n)}</small>`
+ }
+ function courbe(points){
+   const moy=points.map(g=>mesure(g)?g.somme_ms/g.n:null)
+   const pic=Math.max(...moy,1)
+   const y=i=>66-60*moy[i]/pic
+   return '<svg aria-hidden="true" viewBox="0 0 312 72" preserveAspectRatio="none">'+moy.map((v,i)=>{
+     if(v===null)return ''
+     const x=6+i*50
+     return (moy[i-1]==null?'':`<line x1="${x-50}" y1="${y(i-1)}" x2="${x}" y2="${y(i)}"/>`)+
+       `<circle cx="${x}" cy="${y(i)}" r="3.5"/>`
+   }).join('')+'</svg>'
+ }
+ function serie([titre,points]){
+   const lot=points.filter(mesure)
+   const partiel=lot.length<7||etats.includes('partielle')
+   return `<section class="serie"><strong>${titre}</strong>
+    <small>7 jours · ${lot.length}/7 mesurés${partiel?' · résultats partiels':''}</small>
+    ${lot.length?chiffres(lot):'Aucune mesure exploitable'}
+    ${courbe(points)}
+    ${points.map((g,i)=>`<div class="mesure">${dateFr(dates[i])}${i===6?' en cours':''}${etats[i]==='partielle'?' · chiffres partiels':''} · ${mesure(g)?chiffres([g]):
+      etats[i]==='indisponible'?'indisponible':!g?'mesure absente':g.n===0?'trafic nul · n = 0':'mesure invalide'}</div>`).join('')}</section>`
+ }
+ return `<p>DictoKey · ${jourFr(b.debut)} au ${jourFr(j)} en cours · Paris</p>
+ <p class="note">Moyenne des durées observées · n = nombre de mesures. P95 indique la tranche du 95e centile.</p>
+ ${series.size?'<div class="series">'+[...series].map(serie).join('')+'</div>':'<p>Aucune mesure disponible sur les 7 jours.</p>'}`
+}
+
 function blocCouts(){
  const j=jourParis(Date.now())
  const sources=Object.fromEntries(couts.map(r=>[r.nom,r.data]))
@@ -1197,7 +1314,7 @@ function blocCouts(){
  const groupe=(id,nom,l)=>ligne(l,id,nom,periodes,true)+l.map(a=>ligne([a],a.id,a.nom,periodes)).join('')
  const titre=new Date(j).toLocaleDateString('fr-FR',{month:'long',year:'numeric',timeZone:'Europe/Paris'})
  return `<div class="row"><h2>Coûts</h2><small>USD · Paris · ${fr(j)}</small></div>
- <p>Total : inconnu (LLM et traduction à venir)</p>
+ ${estimationsAndroid(sources.Android?.aujourdhui===j?sources.Android.estimations:null,j)}
  ${erreurs.length?`<p class="red">Cumuls indisponibles<br>${erreurs.join('<br>')}</p>`:''}
  ${pertes.length?'<p class="alerte">'+pertes.join('<br>')+'</p>':''}
  <div class="reperes">
@@ -1221,7 +1338,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.4.0'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.5.0'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1245,6 +1362,8 @@ function render(){
     <details class="body" id="azure"><summary>Ressources Azure ${chevron}</summary>
     <div class="source">${az.detail}</div></details>
     <section id="couts">${blocCouts()}</section>
+    <details class="body" id="latences"><summary>Latences ${chevron}</summary>
+    ${latences(couts[0]?.data?.latences,jourParis(Date.now()))}</details>
     <details class="body" id="diagnostic"><summary>Diagnostic DictoKey ${chevron}</summary>${diag.html}</details>`
   for(const id of ouverts)if(document.getElementById(id))document.getElementById(id).open=true
   if(index>=0)document.getElementById(parent.id)?.querySelectorAll('button,summary')[index]?.focus({preventScroll:true})
@@ -1565,7 +1684,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.4.0'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.5.0'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2159,7 +2278,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.4.0'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.5.0'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2324,6 +2443,77 @@ function acquisition(issues){
 return {ouvrir,fermer,go,refresh,turn}
 })()
 
+const YT_CHANNELS = [
+      { app: 'DictoKey', color: 'var(--gold)', handle: '@DictoKey', id: 'UCYSKkats9aSBw1gp0brcHaA', opened: '2026-11-07',
+        decision: 'après 5 vidéos ou le 15/12/2026 : vues venues de la recherche + installations utm_source=youtube (Play Console)' },
+      { app: 'Moonwick', color: '#c9a14a', handle: '@moonwickgame', id: 'UCfrZd0jZ_skoUMI-nOQviGw', opened: '2026-11-14',
+        decision: 'teasers du 14/11 déprogrammés le 17/11 (anciennes versions) : retournés sur le jeu actuel, reprogrammés après accord de Quang' },
+      // v2.65.0 (18/11/2026) : chaîne de tutos techniques Se7en AI (@se7en.ai réservé par YouTube → @se7enaistudio).
+      { app: 'Se7en AI (tutos)', color: '#5b8def', handle: '@se7enaistudio', id: 'UCfVRBYx-4US87-JsSx-FavA', opened: '2026-11-18',
+        decision: 'pilote de 6 vidéos ; bilan après la 6e ou le 31/03/2027 (rappel Agenda) : rétention ≥ 35 %, clic miniatures ≥ 4 %, inscrits liste d\'attente' }
+    ];
+const dateListe=d=>dateJour(d)?d.split('-').reverse().join('/'):'?'
+const tableau=v=>liste(v)?v:[]
+const texte=v=>typeof v==='string'&&v.trim()
+const lienValide=l=>texte(l.nom)&&texte(l.url)&&URL.canParse(l.url)&&/^https?:\/\//i.test(l.url)
+const onglet='target="_blank" rel="noopener noreferrer"'
+
+function groupeLiens(g){
+ const cartes=g.liens.map(l=>`<a class="card" href="${safeText(l.url)}" ${onglet}>
+   <strong>${safeText(l.nom)}</strong>${l.note?`<small>${safeText(l.note)}</small>`:''}</a>`).join('')
+ return `<section class="${g.id==='archives'?'archives':''}"><h2>${safeText(g.titre)}</h2>
+   ${g.telegram?'<p class="note">Aussi dans /apps (Telegram)</p>':''}<div class="grille">${cartes}</div></section>`
+}
+
+function chainesLiens(){
+ const chaines=YT_CHANNELS.concat(tableau(window.__YT_PRIVE).filter(c=>texte(c.id)&&texte(c.app)))
+ if(!chaines.length)return ''
+ return '<section><h2>Chaînes YouTube</h2><div class="grille">'+chaines.map(c=>{
+   const id=encodeURIComponent(c.id)
+   const couleur=/^#[0-9a-f]{6}$/i.test(c.color)?c.color:'var(--gold)'
+   return `<div class="card chaine" style="--accent:${couleur}"><strong>${safeText(c.app)}</strong>
+   <small>${safeText(c.handle||'')} · depuis le ${dateListe(c.opened)}</small>
+   <a href="https://www.youtube.com/channel/${id}/videos" ${onglet}>▶ Chaîne</a>
+   <a href="https://studio.youtube.com/channel/${id}/analytics/tab-overview/period-default" ${onglet}>Studio ↗</a>
+   ${c.decision?`<small>${safeText(c.decision)}</small>`:''}</div>`
+ }).join('')+'</div></section>'
+}
+
+function comptesLiens(src){
+ const comptes=tableau(src?.comptes).filter(c=>texte(c.p))
+ if(!comptes.length)return ''
+ const rang=c=>/^actif/.test(c.etat)?0:/supprimer/.test(c.etat)?1:/vérifier/.test(c.etat)?2:3
+ const nombre=i=>comptes.filter(c=>rang(c)===i).length
+ const lignes=[...new Set(comptes.map(c=>c.p))].flatMap(p=>comptes.filter(c=>c.p===p)
+   .sort((a,b)=>rang(a)-rang(b))).map(c=>`<li class="card">
+   <strong>${safeText(c.p)} · ${safeText(c.c??'?')}</strong>
+   <small>Projet · ${safeText(c.projet??'?')}</small><small>Connexion · ${safeText(c.cx??'?')}</small>
+   <span class="${['','red','alerte','note'][rang(c)]}">${safeText(c.etat??'?')}</span>
+   ${c.note?`<small>${safeText(c.note)}</small>`:''}<small>Vérifié · ${safeText(c.v??'?')}</small></li>`).join('')
+ return `<section><h2>Mes comptes</h2><p class="note">${comptes.length} compte${comptes.length===1?'':'s'} · ${nombre(0)} actif${nombre(0)===1?'':'s'} · ${nombre(1)} à supprimer · ${nombre(2)} à vérifier · inventaire du ${dateListe(src.maj)}</p>
+   <ul class="grille">${lignes}</ul><p class="note">Source privée · « en ligne » = relu sur la plateforme · « mémoire » = d’après nos notes, à relire.</p></section>`
+}
+
+async function ouvrirLiens(){
+ const main=$('#liens')
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.5.0</small></header><div role="status">Lecture de la liste…</div>'
+ const vue=main.lastElementChild
+ try{
+   const r=await fetch('data/liens.json',{cache:'no-store'})
+   if(!r.ok)throw Error()
+   const d=await r.json()
+   if(!dateJour(d?.version)||!liste(d.groupes)||!d.groupes.length||
+     !d.groupes.every(g=>texte(g.titre)&&liste(g.liens)&&g.liens.length&&g.liens.every(lienValide)))throw Error()
+   const prive=tableau(window.__LIENS_PRIVE).filter(lienValide)
+   vue.innerHTML=d.groupes.map(groupeLiens).join('')+
+     (prive.length?groupeLiens({titre:'Projets hors Se7en AI',liens:prive}):'')+
+     chainesLiens()+comptesLiens(window.__COMPTES_PRIVE)+
+     `<p class="note">Liste du ${dateListe(d.version)} · même liste que /apps du bot</p>`
+ }catch{
+   vue.textContent='Liste data/liens.json illisible.'
+ }
+}
+
 let courante
 function naviguer(){
   const id=moderne(location.hash.slice(1))?location.hash.slice(1):'home'
@@ -2334,6 +2524,8 @@ function naviguer(){
   courante=id
   $('#home').hidden=id!=='home'
   $('#st').hidden=id!=='st'
+  $('#liens').hidden=id!=='liens'
+  if(id!=='liens')$('#liens').replaceChildren()
   document.title=screens[id]+' · Se7en AI'
   for(const a of document.querySelectorAll('nav a')){
     if(a.getAttribute('href')==='#'+id)a.setAttribute('aria-current','page')
@@ -2342,6 +2534,7 @@ function naviguer(){
   scrollTo(0,0)
   if(id==='st')sante.ouvrir()
   else if(id==='dk')dicto.ouvrir()
+  else if(id==='liens')ouvrirLiens()
   else if(moderne(id))suivi.ouvrir(id)
   else if(!$('#stamp').textContent)actualiser()
 }
