@@ -365,6 +365,43 @@ a.link{display:inline-flex;align-items:center}
 #liens .chaine a{display:inline-flex;align-items:center;min-height:44px;color:var(--gold);padding-right:20px}
 #liens ul{padding:0;list-style:none}
 #liens .note{margin:12px 0}
+#etsy-resume{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-top:16px}
+#etsy-resume svg{margin-left:auto}
+#etsy{overflow-wrap:anywhere}
+#etsy p,.etsy-line,.etsy-solde,.etsy-pub{margin:10px 0}
+#etsy a{display:inline-block;color:var(--gold);padding:10px 18px 10px 0}
+.etsy-res,.etsy-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.etsy-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.etsy-kpi,.etsy-kpis .card{padding:13px;background:#252320;border:1px solid var(--line);border-radius:8px}
+.etsy-kpi .v,.etsy-kpis b{display:block;font:500 24px/1.5 Atelier1}
+.etsy-kpi .n,.etsy-fil .t,.etsy-fil .det,.etsy-fil .att,.etsy-fil .tag{font-size:14px;color:var(--dim)}
+.etsy-solde b,.etsy-fil .fin,.etsy-kpi .pos{color:var(--gold)}
+.etsy-kpi .neg,.etsy-fil .neg{color:var(--red)}
+.etsy-pub{border-left:3px solid var(--gold);background:#29251e;padding:12px}
+.etsy-pub.ok{border-color:var(--dim);background:#252320}
+#etsy summary:before{content:'＋';color:var(--gold)}
+#etsy details[open]>summary:before{content:'−'}
+#etsy .ventes>summary{justify-content:flex-start}
+.etsy-fil{padding-top:12px}
+.etsy-fil .tag{display:block}
+#etsy .etsy-row{display:grid;grid-template-columns:14% 1fr 22% 24%;gap:4px;padding:11px 0;border-bottom:1px solid var(--line);font-size:15px}
+#etsy .etsy-row:before{display:none}
+#etsy .q:before{content:'＋ ';color:var(--gold)}
+#etsy [open]>.etsy-row .q:before{content:'− '}
+.etsy-row>span:nth-last-child(-n+2){text-align:right;font-family:Atelier1,monospace}
+.etsy-vend{width:100%;table-layout:fixed;text-align:left}
+.etsy-vend td,.etsy-vend th{border-bottom:1px solid var(--line);padding:7px 0}
+@media(max-width:700px){
+ #etsy-resume{font-size:14px;gap:6px;padding:12px 9px}
+ #etsy-resume svg{width:18px}
+ .etsy-res{grid-template-columns:1fr}
+ .etsy-kpi .v{float:right;font-size:18px}
+ .etsy-kpi .l{display:inline-block}
+ .etsy-kpi .n{clear:both}
+ .etsy-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .etsy-kpis b{font-size:18px}
+ #etsy .etsy-row{font-size:13px}
+}
 </style>
 <body>
 <aside><div class="brand">Se7en AI</div><h2>Index</h2><nav></nav></aside>
@@ -393,7 +430,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.7.2</p>
+<p class="note version">v2-1.8.0</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -403,6 +440,7 @@ a.link{display:inline-flex;align-items:center}
 <nav id="dock" aria-label="Accès rapide"></nav>
 <dialog aria-label="Tous les écrans"><div class="row"><h2>Tous les écrans</h2><button id="close">Fermer</button></div><nav></nav></dialog>
 <dialog id="confirm" aria-labelledby="question"><h2 id="question"></h2><p></p><div class="row"><button id="cancel">Annuler</button><button id="send">Confirmer</button></div></dialog>
+<main id="etsy" hidden></main>
 <main id="liens" hidden></main>
 <main id="suivi" hidden></main>
 <main id="dk" hidden></main>
@@ -431,12 +469,12 @@ const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+pat
 const arrow = icon('M4 12h16m-7-7 7 7-7 7')
 const screens = {
   home:'Vue d’ensemble', liens:'Mes apps et liens', dk:'DictoKey', dkpc:'PC Windows',
-  swp:'SubWhisper Pro', acq:'Acquisition', st:'Santé',
+  swp:'SubWhisper Pro', acq:'Acquisition', etsy:'Boutique Etsy', st:'Santé',
   sv:'StoryVoice', factory:'Factory', studio:'Studio'   // archives (v2-1.7.2 : StoryVoice suspendu le 09/12, rangé ici)
 }
 
 const titresSuivi={dkpc:'DictoKey PC',swp:screens.swp,acq:screens.acq}
-const moderne=id=>['st','dk','liens',...Object.keys(titresSuivi)].includes(id)
+const moderne=id=>['st','dk','etsy','liens',...Object.keys(titresSuivi)].includes(id)
 const menu = Object.entries(screens).map(([id,name],i) =>
   (id==='sv'?'<h2>Archives</h2>':'')+'<a class="entry" href="#'+id+'"><i>'+
   String(i+1).padStart(2,'0')+'</i>'+name+(i&&!moderne(id)?'<small>ancien écran</small>':'')+'</a>'
@@ -722,7 +760,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.7.2'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.8.0'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1383,7 +1421,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.7.2'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.8.0'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1732,7 +1770,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.7.2'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.8.0'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2326,7 +2364,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.7.2'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.8.0'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2464,13 +2502,13 @@ function acquisition(issues){
   const waiting=valid(W?.awaiting)?W.awaiting:null
   const types=objet(W?.by_type)&&Object.values(W.by_type).every(entier)?Object.entries(W.by_type):null
   const conflict=types&&sum(Object.values(W.by_type))>W.total
-  if(waiting)issues.push([3,waiting+' demande'+(waiting>1?'s':'')+' sans réponse',jump('Répondre','queue'),'Demandes'])
+  const heading='Demandes sans réponse enregistrée'
+  if(waiting)issues.push([1,heading+' · '+waiting,jump('Vérifier les demandes','queue'),'Demandes'])
   if(W&&(!types||!valid(W.acks_sent)))issues.push([2,'Dossiers incomplets',jump('Contrôler les dossiers','ondine'),'Demandes'])
   if(W&&waiting===null)issues.push([2,'Attente inconnue',jump('Contrôler les dossiers','ondine'),'Demandes'])
   if(conflict||delta<0)issues.push([1,conflict?'Ventilation incohérente':'Recul des récupérations',jump('Examiner le détail','ondine'),conflict?'Demandes':'GitHub'])
   if(W?.total===0&&delta===0)issues.push([2,'Aucun dossier ni nouvelle récupération nette',jump('Examiner le relevé Ondine','ondine'),'Demandes et GitHub'])
-  const queue=waiting===null?empty('Demandes','leads'):box(waiting?'Réponse attendue':'Aucune réponse en attente',
-    line('Dossiers sans réponse · à '+time('leads'),waiting)+(waiting?'<p>Répondre au dossier même si un accusé a été envoyé.</p>':''))
+  const queue=waiting===null?empty('Demandes','leads'):box(heading,line('À '+time('leads'),waiting))
   const counter=k=>data(k)?.total??missing(k)
   const pages=grid(...sites.map(([slug,name,url,unit])=>box(name,'<p>'+unit+' · intention</p>'+dest(url,'https://'+url)+
     (slug==='dk'?dest('Canaux Android','#dk'):'')+
@@ -2482,9 +2520,9 @@ function acquisition(issues){
     `<p>${list.length} versions · ${sum(list.map(o=>o.files))} fichiers EXE et ZIP depuis le 02/08/2026 UTC inclus</p>`+
     (history?line('Depuis le '+snapshot+' UTC',(delta>0?'+':'')+delta):line('Variation · historique',missing('past')))+
     (list.length?fold('Versions publiques','<div id="versions">'+pagination(list)+'</div>'):''))
-  return {heading:'Demandes sans réponse',value:waiting??missing('leads'),caption:'File Ondine · '+time('leads')+' Paris',
+  return {heading,value:waiting??missing('leads'),caption:'File Ondine · '+time('leads')+' Paris',
     normal:'Compteurs lus et file vide.',cause:'Demandes et compteurs',action:jump('Vérifier les destinations','pages'),
-    note:'<small>Par page, un clic indique une intention. Aucune installation mesurée par ces sources.</small>',
+    note:'<small>Une réponse ne compte que si la demande a été marquée comme répondue ; les réponses envoyées par e-mail ne sont pas détectées.</small><small>Par page, un clic indique une intention. Aucune installation mesurée par ces sources.</small>',
     extra:'Santé · PC et Pro',open:waiting?'queue':'pages',
     blocks:block('queue','File demandes et incidents',queue)+block('pages','Pages et canaux',pages)+block('ondine','Ondine',grid(downloads,dossiers))}
 }
@@ -2544,7 +2582,7 @@ function comptesLiens(src){
 
 async function ouvrirLiens(){
  const main=$('#liens')
- main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.7.2</small></header><div role="status">Lecture de la liste…</div>'
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.8.0</small></header><div role="status">Lecture de la liste…</div>'
  const vue=main.lastElementChild
  try{
    const r=await fetch('data/liens.json',{cache:'no-store'})
@@ -2562,6 +2600,110 @@ async function ouvrirLiens(){
  }
 }
 
+const ETSY_STALE_DAYS = 14;
+function renderEtsyShop(resume) {
+  const e = window.__ETSY_PRIVE;
+  if (!e || typeof e !== 'object' || !e.boutique) return '';
+  const nb = v => (typeof v === 'number' && isFinite(v)) ? v.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : '—';
+  const eur = v => (typeof v === 'number' && isFinite(v)) ? `${v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : '—';
+  const jm = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : '?'; };
+  const releve = e.releve ? new Date(e.releve) : null;
+  const vieux = releve && !isNaN(releve) && (Date.now() - releve.getTime()) > ETSY_STALE_DAYS * 86400000;
+  const heureReleve = /T(\d{2}:\d{2})/.exec(e.releve);
+  const date = releve && Number.isFinite(+releve)
+    ? 'Relevé manuel du '+jm(e.releve)+(heureReleve ? ' à '+heureReleve[1] : '') : 'Relevé manuel non daté';   // pilote : rien n'est automatique côté Etsy (Quang 19/12)
+  const stale = vieux ? '<strong class="fault">Relevé à refaire</strong>' : '';
+  const p = e.pub || {};
+  const ligneAccueil = solde => `<a id="etsy-resume" class="card" href="#etsy">
+    <span>Boutique Etsy · Solde global <b>${solde}</b></span>
+    <small title="${date}">${releve && Number.isFinite(+releve) ? jm(e.releve) : 'Non daté'}</small>
+    ${vieux ? '<strong class="fault" title="Relevé à refaire" aria-label="Relevé à refaire">⚠</strong>' : ''}${arrow}</a>`;
+  // v2.75.0 (13/12/2026) — bilan : demandé par Quang (« une ligne par vente, chronologique, frais et pub séparés, moins les
+  // prélèvements prévus ; simple, pas une usine à gaz »), conception validée en trio Codex + Gemini (3 tours).
+  // Tout est recalculé ici depuis e.bilan.lignes : en-tête, fil et totaux ne peuvent pas se contredire.
+  let bilanHtml = '';
+  const B = e.bilan && Array.isArray(e.bilan.lignes) ? e.bilan.lignes : null;
+  if (B?.length && B.every(x => ['etsy','pub','fiches','hors','depart'].includes(x?.type)
+      && ['ca','frais','pub','fab','prel'].every(key => x[key] == null || Number.isFinite(x[key])))) {
+    const r2 = v => Math.round(v * 100) / 100;
+    const reste = x => r2((x.ca || 0) - (x.frais || 0) - (x.pub || 0) - (x.fab || 0) - (x.prel || 0));
+    const somme = types => r2(B.filter(x => types.includes(x.type)).reduce((a, x) => a + reste(x), 0));
+    const sg = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${eur(Math.abs(v))}`;
+    const cls = v => v < 0 ? 'neg' : v > 0 ? 'pos' : '';
+    const etsy = somme(['etsy', 'pub', 'fiches']), hors = somme(['hors']), lanc = somme(['depart']);
+    const solde = r2(etsy + hors + lanc);
+    if (resume) return ligneAccueil(sg(solde));
+    const ventes = B.filter(x => x.type === 'etsy');
+    const fiches = r2(B.filter(x => x.type === 'fiches').reduce((a, x) => a + (x.frais || 0), 0));
+    const pubT = r2(B.filter(x => x.type === 'pub').reduce((a, x) => a + (x.pub || 0), 0));
+    const avant = ventes.length ? r2(ventes.reduce((a, x) => a + reste(x), 0) / ventes.length) : 0;
+    const avecFiches = ventes.length ? r2((ventes.reduce((a, x) => a + reste(x), 0) - fiches) / ventes.length) : 0;
+    const parVente = ventes.length && Number.isFinite(e.commandesPub) && e.commandesPub > 0 ? r2(pubT / e.commandesPub) : null;
+    const res = (l, v, n) => `<div class="etsy-kpi"><div class="l">${safeText(l)}</div><div class="v ${cls(v)}">${safeText(sg(v))}</div>${n ? `<div class="n">${safeText(n)}</div>` : ''}</div>`;
+    const head = `<div class="etsy-res">`
+      + res('Etsy, activité courante', etsy, 'ventes − frais − pub − fabrication − cotisations')
+      + res('Hors entreprise', hors, 'non déclarée, sans cotisations comptées')
+      + res('Lancement (une fois)', lanc, 'test et exemplaires pour les photos')
+      + `</div><div class="etsy-solde">Solde global <b>${safeText(sg(solde))}</b> · additionne du déclaré et du non déclaré · avant impôt sur le revenu</div>`;
+    const alerte = parVente != null
+      ? `<div class="etsy-pub${parVente <= avant ? ' ok' : ''}">Une vente Etsy laisse <b>${safeText(eur(avant))}</b> avant pub (<b>${safeText(eur(avecFiches))}</b> en comptant les fiches). La pub coûte <b>${safeText(eur(parVente))}</b> par vente qu'elle apporte : <b>${safeText(nb(r2(parVente / avant)))} fois</b> la marge (${safeText(nb(r2(parVente / avecFiches)))} fois fiches comprises).${typeof (e.pub || {}).seuilArret === 'number' && e.pub.seuilArret > avant ? ` Le seuil d'arrêt décidé (${safeText(nb(e.pub.seuilArret))} € par vente) est au-dessus de la marge : <b>à revoir</b>.` : ''}</div>`
+      : '';
+    const ligne = x => {
+      const v = reste(x), dt = safeText(jm(x.d).slice(0, 5));
+      const tag = x.type === 'hors' ? '<span class="tag">non déclarée</span>' : '';
+      const ca = x.ca != null ? eur(x.ca) : '';
+      if (x.type === 'etsy' || x.type === 'hors') {
+        const det = [x.frais ? `frais Etsy −${eur(x.frais)}` : '', x.fab ? `fabrication et envoi −${eur(x.fab)}` : '', x.prel ? `cotisations −${eur(x.prel)}` : 'pas de cotisations'].filter(Boolean).join(' · ');
+        return `<details><summary class="etsy-row"><span>${dt}</span><span class="q">${safeText(x.quoi ?? '')}${tag}</span><span>${safeText(ca)}</span><span class="${cls(v)}">${safeText(sg(v))}</span></summary><div class="det">${safeText(det)}</div></details>`;
+      }
+      return `<div class="etsy-row att"><span>${dt}</span><span>${safeText(x.quoi ?? '')}</span><span></span><span class="${cls(v)}">${safeText(sg(v))}</span></div>`;
+    };
+    const tot = (l, v, fin) => `<div class="etsy-row tot${fin ? ' fin' : ''}"><span></span><span>${safeText(l)}</span><span></span><span class="${cls(v)}">${safeText(sg(v))}</span></div>`;
+    const fil = `<div class="etsy-fil"><div class="t">Une ligne par vente (touche une vente pour le détail) · <b>CA</b> = payé par le client · <b>Reste</b> = ce qu'il reste après frais, fabrication et cotisations ${safeText(e.bilan.urssaf || '')}</div>`
+      + `<div class="etsy-row att" style="font-size:.72rem"><span>Date</span><span>Vente</span><span>CA</span><span>Reste</span></div>`
+      + B.slice().sort((a, b) => String(a.d).localeCompare(String(b.d))).map(ligne).join('')
+      + tot('Etsy, activité courante', etsy) + tot('Hors entreprise', hors) + tot('Lancement', lanc) + tot('Solde global', solde, true)
+      + `</div>`;
+    const V = e.ventes;
+    const vend = V && Array.isArray(V.produits)
+      ? `<div class="etsy-line"><b>Ce qui se vend sur Etsy</b></div><table class="etsy-vend"><tr><th>Vêtement</th><th>Pièces</th><th>Reste par pièce, avant pub</th></tr>`
+        + V.produits.filter(Boolean).map(p => `<tr><td>${safeText(p.nom)}</td><td>${safeText(nb(p.pieces))}</td><td>${safeText(p.reste ?? '')}</td></tr>`).join('')
+        + `</table>${V.couleurs ? `<div class="etsy-line">Couleurs : ${safeText(V.couleurs)}</div>` : ''}${V.hors ? `<div class="etsy-line">${safeText(V.hors)}</div>` : ''}${V.analyse ? `<div class="etsy-line" style="color:var(--ink)">💡 ${safeText(V.analyse)}</div>` : ''}`
+      : '';
+    bilanHtml = '<h2>Bilan</h2>'+head+alerte+'<details class="ventes"><summary>Détail des ventes</summary>'+fil+'</details>'+vend;
+  }
+  if (resume) return ligneAccueil('—');
+  const k = (l,v,n) => `<div class="card"><small>${l}</small><b>${safeText(v)}</b><small>${safeText(n ?? '')}</small></div>`;
+  const indicateur = v => Number.isFinite(v) ? nb(v) : 'indisponible';
+  const kpis = '<h2>Activité</h2><div class="etsy-kpis">'
+    + k('Visites',indicateur(e.visites),e.periode)
+    + k('Commandes',indicateur(e.commandes),Number.isFinite(e.commandesPub) ? 'dont '+nb(e.commandesPub)+' via la pub' : '')
+    + k('Favoris',indicateur(e.favoris))
+    + k('Paniers abandonnés',indicateur(e.paniers))+'</div>';
+  const comparable = Number.isFinite(p.coutParVente) && Number.isFinite(p.marge);
+  const rentable = comparable && p.coutParVente <= p.marge;
+  const pub = [
+    Number.isFinite(p.coutParVente) && '≈ '+eur(p.coutParVente)+' par vente.',
+    Number.isFinite(p.marge) && 'Marge ≈ '+eur(p.marge)+'.',
+    comparable && (rentable ? 'La publicité paie.' : 'La publicité ne paie pas encore.'),
+    p.plafond && 'Plafond '+safeText(p.plafond)+'.',
+    Number.isFinite(p.affichages) && nb(p.affichages)+' affichages.',
+    Number.isFinite(p.clics) && nb(p.clics)+' clics.',
+    safeText(p.periodeClics || '')
+  ].filter(Boolean).join(' ');
+  const pubLine = pub ? '<h2>Publicité</h2><p class="etsy-pub'+(rentable?' ok':'')+'">'+pub+'</p>' : '';
+  const sources = e.sources ? '<p>Sources des visites · '+safeText(e.sources)+'</p>' : '';
+  const points = Array.isArray(e.points) ? e.points.filter(Boolean).map(x =>
+    `<p class="${new Date(x.date+'T23:59:00') < Date.now() ? 'note' : ''}"><b>${jm(x.date)}</b> · ${safeText(x.quoi ?? '')}</p>`).join('') : '';
+  const liens = Array.isArray(e.liens) ? e.liens.filter(l => /^https?:\/\//i.test(l?.url)).map(l =>
+    `<a href="${safeText(l.url)}" target="_blank" rel="noopener noreferrer">${safeText(l.nom || l.url)} ↗</a>`).join('') : '';
+  return `<header class="row"><h1>Boutique Etsy</h1><small>v2-1.8.0</small></header>
+    <p>${safeText(e.boutique)}${e.ouverte ? ' · ouverte le '+jm(e.ouverte) : ''}</p>
+    <p class="note">${date} ${stale}${vieux ? ' · Actualiser les statistiques et la publicité Etsy dans le relais.' : ''}</p>`
+    + liens + bilanHtml + kpis + sources + pubLine + (points ? '<h2>Échéances</h2>'+points : '')
+    + (e.source ? '<p class="note">Source · '+safeText(e.source)+'</p>' : '');
+}
+
 let courante
 function naviguer(){
   const id=moderne(location.hash.slice(1))?location.hash.slice(1):'home'
@@ -2570,6 +2712,11 @@ function naviguer(){
   if(courante==='dk')dicto.fermer()
   if(Object.hasOwn(titresSuivi,courante))suivi.fermer()
   courante=id
+  $('#etsy').hidden=id!=='etsy'
+  if(id==='home'){
+    $('#etsy-resume')?.remove()
+    $('#home footer').insertAdjacentHTML('beforebegin',renderEtsyShop(true))
+  }
   $('#home').hidden=id!=='home'
   $('#st').hidden=id!=='st'
   $('#liens').hidden=id!=='liens'
@@ -2582,6 +2729,7 @@ function naviguer(){
   scrollTo(0,0)
   if(id==='st')sante.ouvrir()
   else if(id==='dk')dicto.ouvrir()
+  else if(id==='etsy')$('#etsy').innerHTML=renderEtsyShop(false)||'<h1>Boutique Etsy</h1><p>Aucun relevé transmis.</p>'
   else if(id==='liens')ouvrirLiens()
   else if(moderne(id))suivi.ouvrir(id)
   else if(!$('#stamp').textContent)actualiser()

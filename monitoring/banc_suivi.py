@@ -136,7 +136,7 @@ def check(browser,view,matrix,loss,w,h,shots):
         values = [loc('#'+s).inner_text().strip() for s in ('level','reason','action','number')]
         assert values[0]==LEVELS[level] and title in values[1] and action in values[2] and n==values[3],values
         assert loc('#verdict').get_attribute('data-cause')==cause
-        assert 'v2-1.7.2' in loc('#date').inner_text()
+        assert 'v2-1.8.0' in loc('#date').inner_text()
         assert 'simulé' not in loc('#suivi').text_content()
         assert loc('#reads .line').count()==len(responses)
         assert all('18:4' in s for s in loc('#reads .line').all_text_contents())
@@ -181,6 +181,8 @@ def check(browser,view,matrix,loss,w,h,shots):
             assert '18/12/26 16:34' in body and '18:39' in body
             assert 'Vitrine en panne' not in body
         if view=='acq':
+            assert loc('#hero .measure small').inner_text() == 'Demandes sans réponse enregistrée'
+            assert 'Une réponse ne compte que si la demande a été marquée comme répondue ; les réponses envoyées par e-mail ne sont pas détectées.' in loc('#verdict').inner_text()
             assert 'caisse' not in body.lower() and 'Résultats' not in body
             assert '23:59 UTC' in body
             assert '137' in body and '3 versions · 5 fichiers' in body
@@ -233,6 +235,13 @@ def check(browser,view,matrix,loss,w,h,shots):
         js("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
         verify(matrix[0])
         if view=='acq':
+            responses=fixture(view,'c')
+            responses[W]['awaiting']=7
+            calls.clear()
+            loc('#reload').click()
+            ready()
+            verify((2,'queue',matrix[2][2],matrix[2][3],matrix[2][4],'7'))
+            responses=fixture(view,'a')
             for past in [None,dict(snapshots=[dict(date='2026-12-18',public_total=137)])]:
                 responses[PAST]=past
                 calls.clear()
