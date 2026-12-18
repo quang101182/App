@@ -814,7 +814,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.76.0-dk-refonte';
+    const VERSION = 'v2.76.1-dk-jour';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -3292,8 +3292,18 @@
         + `<div class="chart-title dk-sub2">Requêtes mobiles quotidiennes · UTC</div><div class="chart-box"><canvas id="dk-chart-activity"></canvas></div>`;
       const [installs, first] = dkSteps(fun?.funnels?.premiere_dictee).get('RESERVED_TOTAL') || [];
       const measured = installs > 0 && first != null;
+      // v2.76.1 — Quang 18/12 13:31 : « à minima, tout en haut […] le nombre d'utilisateurs du jour et le nombre de dictées du jour ».
+      const dauJ = mon.dau?.daily || [];
+      const mobJ = i => dauJ[i]?.by_platform?.mobile;
+      const motorsJ = payload.cout?.apps?.dk?.jours?.[payload.cout?.aujourdhui];
+      const nJ = Object.values(motorsJ || {}).map(m => m.n);
+      const dicteesJour = nJ.length && nJ.every(Number.isFinite) ? nJ.reduce((x, y) => x + y) : null;
+      const tdy = stats?.stats?.today;
       const essential = `<section class="section"><div class="section-head"><h2>L’essentiel</h2>
           <button type="button" class="button" data-dk-jump>📱 Appareils</button></div><div class="kpi-grid dk-essential">`
+        + KpiTile('Utilisateurs aujourd’hui', dkValue(mobJ(0)), `hier ${dkValue(mobJ(1))} · appareils mobiles actifs`)
+        + KpiTile('Dictées aujourd’hui', dkValue(dicteesJour),
+          tdy ? `+${tdy.rewrites || 0} réécr. · +${tdy.corrections || 0} corr. · +${tdy.translations || 0} trad. · jour de Paris` : 'mobile · jour de Paris')
         + KpiTile('Activation · 28 j', measured ? acqPct(first, installs) : DK_NA, measured ? `${first} / ${installs} · 1ʳᵉ dictée` : '1ʳᵉ dictée')
         + KpiTile('Nouveaux abonnés du mois', dkValue(sg?.new_in_period),
           `${dkValue(sg?.cancelled_in_period)} résiliés · ${dkValue(sg?.active)} actifs · Google au ${sg?.as_of || DK_NA}`)
@@ -3303,10 +3313,7 @@
         + `</div><button type="button" id="dk-incident" data-route="st" hidden></button></section>`;
 
       const ga = fb?.aggregated;
-      const motors = payload.cout?.apps?.dk?.jours?.[payload.cout.aujourdhui];
-      const counts = Object.values(motors || {}).map(m => m.n);
-      const usage = dkGrid(dkCard('Dictées mobiles aujourd’hui · Paris',
-          dkValue(counts.length && counts.every(Number.isFinite) ? counts.reduce((x,y) => x+y) : null)),
+      const usage = dkGrid(dkCard('Dictées mobiles aujourd’hui · Paris', dkValue(dicteesJour)),
           dkCard('Pays actifs · GA4 · 7 j', dkRows(ga?.top_countries, r => r.country, 'active_users')))
         + dkSub('Bulle ou clavier ?') + renderDkSourceSplit(src)
         + dkSub('Fonctions utilisées') + renderDkUsage(fb)

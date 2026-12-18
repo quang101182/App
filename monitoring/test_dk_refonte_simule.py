@@ -63,7 +63,7 @@ def fixtures():
                            subscriptions_google=dict(ok=True, active=13, as_of=DAY, period="202402",
                                                      new_in_period=5, cancelled_in_period=2, by_country={"FR": 13})),
         "devices": dict(ok=True, count=len(devices), devices=devices),
-        "stats": dict(ok=True, stats=dict(estimated_cost_month=dict(groq_llm="$0.21", azure_translate="$0.32",
+        "stats": dict(ok=True, stats=dict(today=dict(transcriptions=15, rewrites=4, corrections=1, translations=2), estimated_cost_month=dict(groq_llm="$0.21", azure_translate="$0.32",
                                                                      groq_whisper="$0.08", total="$0.61"))),
         "stt-cout": dict(aujourdhui=DAY, apps=dict(dk=dict(jours={DAY: {"groq": dict(n=17, s=90, u=0.07, nm=0)}}))),
         "source-split": dict(j7=split, j30=split),
@@ -145,7 +145,10 @@ def exercise(browser, width, output, html, empty=False):
         assert "/admin/stt-engine?" in requests
         expect(page.locator(".dk-essential")).to_contain_text("50%")
         expect(page.locator(".dk-essential")).to_contain_text("Avis · "+NA)
-        expect(page.locator(".dk-essential .kpi-value").nth(1)).to_have_text("5")
+        expect(page.locator(".dk-essential .kpi-value").nth(0)).to_have_text("6")
+        expect(page.locator(".dk-essential .kpi-value").nth(1)).to_have_text("17")
+        expect(page.locator(".dk-essential .kpi-note").nth(1)).to_contain_text("+4 réécr.")
+        expect(page.locator(".dk-essential .kpi-value").nth(3)).to_have_text("5")
         expect(page.locator("#dk2-offres")).to_contain_text(NA)
         expect(page.locator("#dk2-canaux")).to_contain_text("Test vidéo")
         expect(page.locator("#dk2-activation")).to_contain_text("silence")
@@ -190,7 +193,7 @@ def exercise(browser, width, output, html, empty=False):
         page.evaluate("refresh('dk')")
         expect(alert).to_contain_text("Coupe-circuit")
         expect(alert).to_be_visible()
-        expect(page.locator(".dk-essential .kpi-value").nth(1)).to_have_text(NA)
+        expect(page.locator(".dk-essential .kpi-value").nth(3)).to_have_text(NA)
         page.screenshot(path=output/f"incident-{width}.png")
         engine["garde"]["coupe"] = None
         engine["last_error"] = dict(ts=(datetime.now(timezone.utc)-timedelta(minutes=29)).isoformat(), status=503)
