@@ -117,7 +117,7 @@ def exercise(browser, width, output, html, empty=False):
     page.set_default_timeout(20000)
     expect.set_options(timeout=15000)
     try:
-        page.goto(URL + ("#home" if empty else "#dk"))
+        page.goto(URL + ("?ancien=1#home" if empty else "#dk"))
         page.wait_for_load_state("networkidle")
         assert not errors, errors
         if empty:
@@ -125,7 +125,7 @@ def exercise(browser, width, output, html, empty=False):
                 assert requests.count(f"/api/{endpoint}?page=dk") == 1, requests
             apps = page.evaluate("APPS.filter(a=>a.key!=='dk').map(a=>a.key)")
             for app in apps:
-                page.goto(URL + "?" + app + "#" + app)
+                page.goto(URL + "?ancien=1&" + app + "#" + app)
                 page.wait_for_function("k=>state.activeKey===k && !state.controller", arg=app)
                 page.wait_for_load_state("networkidle")
                 assert not errors, (app, errors)

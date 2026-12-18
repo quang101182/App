@@ -94,7 +94,7 @@ def exercice(browser, largeur, mutation=0):
         nonlocal essais
         essais += 1
         if essais == 1:
-            page.goto(URL + "#" + cle)
+            page.goto(URL + "?ancien=1#" + cle)
         else:
             page.evaluate("""async k => {
               if(location.hash !== '#'+k) history.replaceState(null,'','#'+k);
