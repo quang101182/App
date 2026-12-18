@@ -89,7 +89,7 @@ export async function compterCout(kv, app, moteur, sec, usd, maintenant = Date.n
     if (!app || !TARIFS[moteur]) return;
     const s = Number(sec) > 0 ? Number(sec) : 0;
     const u = Number(usd) >= 0 && usd !== null && usd !== undefined ? Number(usd) : coutDuree(moteur, s);
-    const meta = { m: moteur, s: Math.round(s * 10) / 10, u: Math.round(u * 1e8) / 1e8 };
+    const meta = { at: maintenant, m: moteur, s: Math.round(s * 10) / 10, u: Math.round(u * 1e8) / 1e8 };
     if (!s) meta.nm = 1;
     if (options) {
       const { producteur, source_prix, duree, sans_texte, modele_inconnu } = options;
@@ -112,6 +112,14 @@ async function* pages(kv, prefixe) {
     if (!r.list_complete && (!r.cursor || r.cursor === curseur)) throw new Error('Pagination KV interrompue');
     curseur = r.list_complete ? undefined : r.cursor;
   } while (curseur);
+}
+
+// Les UUID ne sont pas chronologiques. Une ancienne clé sans heure reste incertaine.
+export async function coutNonCouvert(kv, app, jour, dernier) {
+  for await (const page of pages(kv, `ce:${app}:${jour}:`)) {
+    if (page.some(({ metadata: m }) => !Number.isFinite(m?.at) || m.at > dernier + 300000)) return true;
+  }
+  return false;
 }
 
 /** Additionne des événements (ou des récapitulatifs) dans { moteur: { s, u, n, nm } }. */
