@@ -1283,6 +1283,7 @@ view.onclick=e=>{
   $('#cancel').focus()
 }
 return {
+  panne,recentes,dernier,
   ouvrir(){relire();timer=setInterval(render,60000)},
   fermer(){clearInterval(timer);generation++;modal.close();action=false;infra={};confirmation=null;couts=[];lectures=[];view.replaceChildren();$('#send').onclick=null}
 }
@@ -1372,7 +1373,7 @@ function specs(){
 }
 const get=k=>records.get(k)?.donnees
 const stamp=k=>records.get(k)?.date
-const errors=v=>Object.keys(v?.errors||{}).length>0
+const errors=v=>Object.values(v?.errors||{}).some(Boolean)
 const stale=k=>Date.now()-stamp(k)>=900000
 function state(r){
   const v=r.donnees,k=r.source
@@ -1394,12 +1395,14 @@ function readings(){
   }
   const states=[...groups.values()].map(a=>a.every(x=>x===a[0])?a[0]:a.includes('attente')?'attente':'partielle')
   const n=s=>states.filter(x=>x===s).length
-  $('#dkStatus').textContent=n('lue')+' / '+states.length+' sources lues · '+(n('attente')?n('attente')+' en attente':n('partielle')?n('partielle')+' partielle(s)':'Santé et accès')
+  const summary=[['attente','en attente'],['partielle','partielle(s)'],['echec','en échec'],['périmée','périmée(s)']]
+    .filter(([s])=>n(s)).map(([s,label])=>n(s)+' '+label).join(' · ')
+  $('#dkStatus').textContent=n('lue')+' / '+states.length+' sources lues · '+(summary||'Santé et accès')
   $('#reads').innerHTML=diagnostic()+'<h3>Lectures du '+days(0)+' · Paris · accès privé</h3>'+
     '<small>Mesure / dernière réussite / tentative / réception · âge de la lecture</small>'+
     [...records.values()].map((r,i)=>{
       const s=state(r),t=r.donnees?.fetched_at??r.donnees?.sante?.fenetres?.['30min']?.fin
-      const fmt=x=>x?heure(x):'—'
+      const fmt=x=>x?(paris(x)===paris(Date.now())?heure(x):date(new Date(x).toISOString())):'—'
       return line(r.nom,s==='non_suivie'?'Non suivie · accès requis':
         (s==='echec'?r.denied?'Accès expiré':na:s)+' · '+[Date.parse(t)||null,lastOK.get(r.source),r.start,r.tentative].map(fmt).join(' / ')+
         (r.date?' · '+Math.floor((Date.now()-r.date)/60000)+' min':'')+
@@ -1428,8 +1431,17 @@ function lazy(spec,force=false){
 }
 async function relire(i){
   const r=[...records.values()][i]
-  if(r.spec.detail)return retry(r.spec.index)
+  if(r.spec.detail){
+    const d=find(r.spec.device)
+    if(!d)return
+    if(!$('#dev'+d.i)?.open)showDevice(d.i)
+    return retry(d.i)
+  }
   const lot=records
+  if(r.source==='dev'){
+    opened.clear()
+    for(const [key,row] of records)if(row.spec.detail)records.delete(key)
+  }
   const pending=request(r.spec)
   readings()
   await pending
@@ -1438,36 +1450,26 @@ async function relire(i){
 function active(){
   const rows=get('mon')?.dau?.daily
   if(!liste(rows))return null
-  const row=rows.some(r=>r.date!=null)?rows.find(r=>r.date===today()):rows[0]
+  const matches=rows.some(r=>r.date!=null)?rows.filter(r=>r.date===today()):rows.slice(0,1)
+  if(matches.length!==1||utc(stamp('mon'))!==today())return null
+  const row=matches[0]
   return entier(row?.by_platform?.mobile)?row.by_platform.mobile:null
 }
-const echecs=w=>w.echecs_techniques+w.quotas_fournisseur
-const recentes=g=>[g['30min'],g.aujourdhui,g.hier].filter(Boolean)
-const dernier=dates=>dates.filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]
-const technique=e=>e && e.origine!=='interne' && (['quota','reseau'].includes(e.cause) ||
-  e.statut_initial>=500 || [408,429].includes(e.statut_initial))
-function panne(g){
-  const fenetres=recentes(g)
-  const erreur=dernier(fenetres.map(w=>w.derniere_erreur).filter(technique).map(e=>e.at))
-  const succes=dernier(fenetres.map(w=>w.dernier_succes_at))
-  const m=g['30min']
-  return erreur && (!succes||Date.parse(erreur)>Date.parse(succes)) &&
-    (echecs(g.aujourdhui)>=3 || (echecs(m)>=2 && m.succes===0))
-}
+const {panne,recentes,dernier}=sante
 function health(){
-  const v=get('engine-dk'),s=v?.sante,w=s?.fenetres?.aujourdhui,g=v?.garde
+  const v=get('engine-dk'),s=v?.sante,w=s?.fenetres?.aujourdhui,g=objet(v?.garde)?v.garde:null
   const groups=liste(s?.groupes)?s.groupes:[]
   const mobile=groups.filter(x=>x.plateforme==='mobile'),engines=mobile.filter(x=>x.moteur)
   const fresh=v&&!stale('engine-dk')
   const start=Date.parse(w?.debut),end=Date.parse(w?.fin)
   const covered=fresh&&s?.fuseau==='Europe/Paris'&&s.couverture?.etat==='observee'&&
     Date.parse(s.couverture.depuis)<=start&&start<=Date.now()&&end>Date.now()&&
-    paris(start)===paris(Date.now())&&paris(end-1)===paris(start)&&heure(start)==='00:00'&&heure(end)==='00:00'&&
-    engines.length>0&&engines.every(x=>entier(x.aujourdhui?.succes))
+    paris(start)===paris(Date.now())&&paris(start-1)!==paris(start)&&paris(end-1)===paris(start)&&paris(end)!==paris(start)&&
+    engines.length>0&&new Set(engines.map(x=>x.moteur)).size===engines.length&&engines.every(x=>entier(x.aujourdhui?.succes))
   const broken=fresh&&engines.some(x=>x.moteur===v.engine&&x.aujourdhui&&x['30min']&&panne(x))
-  const cut=fresh&&g?.coupe!=null
+  const cut=fresh&&objet(g?.coupe)
   return {mobile,engines,covered,broken,cut,g,unknown:groups.some(x=>x.plateforme==='inconnue'),
-    quiet:!covered||!engines.some(x=>x['30min']?.succes>0)}
+    quiet:!covered||!g||!('coupe' in g)||!engines.some(x=>entier(x['30min']?.succes)&&x['30min'].succes>0)}
 }
 function diagnostic(){
   const {mobile,covered,g,unknown}=health()
@@ -1526,7 +1528,7 @@ function devices(){
   return rows.map((r,i)=>{
     const id=r.deviceId,kv=tier(r.tier),last=tier(r.effectiveTier)
     const offer=kv==='Pro'?'Pro':kv==='Premium'||last==='Premium'?'Premium':kv==='Free'&&(!r.effectiveTier||last==='Free')?'Free':'Inconnu'
-    const country=/^[a-z]{2}$/i.test(r.country)?r.country.toUpperCase():'—'
+    const country=typeof r.country==='string'&&/^[a-z]{2}$/i.test(r.country)?r.country.toUpperCase():'—'
     const created=ageMinutes(r.createdAt),age=ageMinutes(r.lastSeen)
     const j=1+Math.floor(Date.now()/day)-Math.floor(Date.parse(r.createdAt)/day)
     const welcome=(last||kv)==='Free'&&j>=1&&j<=7&&(cfg?.mode==='on'||cfg?.mode==='test'&&Array.isArray(cfg.test)&&cfg.test.includes(id))
@@ -1538,8 +1540,8 @@ function devices(){
 }
 const age=d=>d.age==null||d.age<0?'Passage inconnu':d.age<60?d.age+' min':d.age<1440?Math.floor(d.age/60)+' h':Math.floor(d.age/1440)+' j'
 function detail(d){
-  const v=get('events'+d.i),mon=get('daily'+d.i)
-  const failed=['events','daily'].map(k=>records.get(k+d.i)).filter(r=>r?.etat==='echec')
+  const v=get('events:'+d.id),mon=get('daily:'+d.id)
+  const failed=['events','daily'].map(k=>records.get(k+':'+d.id)).filter(r=>r?.etat==='echec')
   const grouped=new Map()
   for(const e of v?.evenements||[]){
     const k=dateFr(e.j)+' UTC · v'+esc(e.v||'inconnue')
@@ -1557,9 +1559,9 @@ function detail(d){
 async function load(el,force=false){
   const i=+el.id.slice(3),d=data.devices[i],body=el.querySelector('.body'),id=encodeURIComponent(d.id)
   body.textContent='Lecture…'
-  const specs=[admin('daily'+i,'Activité · fiche '+(i+1),'monitoring?device='+id+'&period=30d',v=>v.device===d.id&&liste(v.daily)),
-    admin('events'+i,'Insertions · fiche '+(i+1),'insertions?device='+id,v=>validDetail(v,d.id))]
-  await Promise.all(specs.map(s=>lazy({...s,detail:true,index:i},force)))
+  const specs=[admin('daily:'+d.id,'Activité · fiche '+(i+1),'monitoring?device='+id+'&period=30d',v=>v.device===d.id&&liste(v.daily)),
+    admin('events:'+d.id,'Insertions · fiche '+(i+1),'insertions?device='+id,v=>validDetail(v,d.id))]
+  await Promise.all(specs.map(s=>lazy({...s,detail:true,device:d.id},force)))
   if(el.isConnected&&el.open){body.innerHTML=detail(d);activity()}
 }
 function retry(i){
@@ -1573,7 +1575,7 @@ function device(d){
     <summary><div class="row"><strong>${esc(d.model)}</strong><span class="pill ${d.offer}">${d.offer}</span>
     <small>${age(d)}</small><span class="gold chev">⌄</span></div>
     <small>${prefix(d)} · ${flag(d.country)} ${d.country} · Android ${d.os} · v${d.version}</small>
-    <small>${d.ghost?'Fantôme présumé · ':''}${d.age==null?'Date inconnue':date(d.r.lastSeen)+' Paris'} · ${d.last??'Droit inconnu'}${d.kv!==d.last?' · enregistré '+d.kv:''}</small>
+    <small>${d.ghost?'Fantôme présumé · ':''}${d.age==null?'Date inconnue':date(d.r.lastSeen)+' Paris'} · ${d.welcome?'Bienvenue J'+d.j+'/7':d.last??'Droit inconnu'}${d.kv!==d.last?' · enregistré '+d.kv:''}</small>
     ${f?`<span class="badge">⚠ ${f} échec${f>1?'s':''} déclaré${f>1?'s':''} · 30 j UTC</span>`:
     '<small class="hint">'+(total(d)==null?'Bulle · indisponible':total(d)?'Bulle · '+total(d)+' déclarations · 30 j UTC':'Bulle · aucune déclaration sur 30 j UTC')+'</small>'}
     </summary><div class="body">${opened.has(d.i)?detail(d):''}</div></details>`
@@ -1645,7 +1647,7 @@ function park(){
   }
   if(!get('dev')){
     $('#filters').replaceChildren()
-    $('#support').textContent=na
+    $('#support').innerHTML=na+' · <a class="link" href="https://play.google.com/console/">Play Console ↗</a>'
     $('#list').textContent=na
     $('#matches').textContent=''
     $('#pages').replaceChildren()
@@ -1686,8 +1688,8 @@ function groups(f){
   return dkSteps({rows:f.rows.filter(r=>entier(r.users)&&/^[1-9]\. /.test(r.step)).map(r=>({...r,breakdown:r.breakdown||(!f.breakdown?'RESERVED_TOTAL':null)}))})
 }
 function path(v){
-  const f=v?.funnels.premiere_dictee
-  if(!liste(f?.rows)||f.steps?.join?.(',')!=='first_open,first_dictation')return null
+  const f=v?.funnels?.premiere_dictee
+  if(!liste(f?.rows)||f.error||!Array.isArray(f.steps)||f.steps.join(',')!=='first_open,first_dictation')return null
   const rows=f.rows.filter(r=>r.breakdown==='RESERVED_TOTAL')
   if(rows.length!==2||!/^1\. /.test(rows[0].step)||!/^2\. /.test(rows[1].step))return null
   const [a,b]=rows.map(r=>r.users)
@@ -1715,6 +1717,7 @@ function steps(title,labels,values){
   if(base==null)return box(title,'Étape initiale absente')
   return box(title,labels.map((label,i)=>{
     const n=values[i],prev=values[i-1]
+    if(n>base||prev!=null&&n>prev)return line(label,'Étape incohérente')
     return line(label,n==null?'Étape absente':i&&base>=10?ratio(n,base):n)+
       (base>=10?bar(n,base):'')+(prev!=null&&n!=null&&prev>=n?'<small>Perte depuis l’étape précédente · '+(prev-n)+'</small>':'')
   }).join('')+(base<10?'<small>Base inférieure à 10 · effectifs seuls</small>':''))
@@ -1739,7 +1742,8 @@ function activation(){
 }
 function features(){
   const rows=ga(7,'usage_fonctions')
-  if(!liste(rows)||rows.some(r=>!entier(r.count)))return 'Dimension indisponible · vérifier la déclaration GA4.'
+  if(!liste(rows)||rows.some(r=>!entier(r.count)))return /not a valid dimension/i.test(get('fb')?.errors?.usage_fonctions)?
+    'Dimension refusée · vérifier la déclaration GA4.':'Fonctions indisponibles · vérifier GA4.'
   const features=Object.create(null)
   for(const r of rows){
     const o=features[r.feature||'Inconnue']??=Object.create(null)
@@ -1754,12 +1758,13 @@ function activity(){
   if(!host)return
   const active=[]
   for(const d of data.devices){
-    const calls=get('daily'+d.i)?.daily.find(r=>r.date===today())?.transcribe?.count
+    const calls=get('daily:'+d.id)?.daily.find(r=>r.date===today())?.transcribe?.count
     if(entier(calls)&&calls>0)active.push({...d,calls})
   }
   active.sort((a,b)=>b.calls-a.calls)
   if(!active.length){host.textContent='Maximum et répartition indisponibles · ouvrir des fiches pour comparer leurs dictées du jour.';return}
   const segments=['Free','Bienvenue','Premium','Pro'].map((o,i)=>{
+    if(i<2&&!get('bienv'))return box(o,na)
     const quota=[30,100][i],counts=[0,0,0]
     active.filter(d=>(d.welcome?'Bienvenue':d.offer)===o).forEach(d=>{
       const v=d.calls/(quota||1)
@@ -1861,7 +1866,7 @@ function render(){
   data={devices:devices()}
   header()
   park()
-  const expanded=all('#rest details').map(el=>el.open)
+  const expanded=new Set(all('#rest details[open]').map(el=>el.querySelector('summary').textContent))
   const period=$('#period')?.value||'28',choice=$('#axisChoice')?.value||'Version'
   $('#rest').innerHTML=fold('Activation et usage',activation()+bubble()+usage(),'usage','block')+
     fold('Abonnements et départs',subscriptions(),'subs','block')+fold('Canaux et Play',channels(),'play','block')
@@ -1884,11 +1889,12 @@ function render(){
       if(el.isConnected)host.innerHTML=v?format(v):na
     }
   }
-  all('#rest details').forEach((el,i)=>el.open=!!expanded[i])
+  all('#rest details').forEach(el=>el.open=expanded.has(el.querySelector('summary').textContent))
   readings()
 }
 async function refresh(){
   records=new Map()
+  for(const key of lastOK.keys())if(key.includes(':'))lastOK.delete(key)
   const lot=records
   opened=new Set()
   $('#dkRefresh').disabled=true
@@ -1910,22 +1916,22 @@ function ouvrir(){
   root.hidden=false
   root.replaceChildren($('#dkTemplate').content.cloneNode(true))
   $('#devices').open=true
-$('#q').oninput=$('#sort').onchange=()=>listing()
-$('#filters').onchange=()=>{remember();listing()}
-$('#reset').onclick=resetOffers
-$('#expand').onclick=async()=>{
-  const els=all('.device'),r=revision
-  for(let i=0;i<els.length;i+=6){
-    await Promise.all(els.slice(i,i+6).map(el=>{
-      el.open=true
-      return el.loading??=load(el).finally(()=>el.loading=null)
-    }))
-    if(r!==revision)return
-    $('#progress').textContent=Math.min(i+6,els.length)+' / '+els.length+' traités · '+els.filter(el=>el.querySelector('.body .fault')).length+' en échec'
+  $('#q').oninput=$('#sort').onchange=()=>listing()
+  $('#filters').onchange=()=>{remember();listing()}
+  $('#reset').onclick=resetOffers
+  $('#expand').onclick=async()=>{
+    const els=all('.device'),r=revision
+    for(let i=0;i<els.length;i+=6){
+      await Promise.all(els.slice(i,i+6).map(el=>{
+        el.open=true
+        return el.loading??=load(el).finally(()=>el.loading=null)
+      }))
+      if(r!==revision)return
+      $('#progress').textContent=Math.min(i+6,els.length)+' / '+els.length+' traités · '+els.filter(el=>el.querySelector('.body .fault')).length+' en échec'
+    }
   }
-}
-$('#fold').onclick=()=>{revision++;opened.clear();all('.device').forEach(el=>el.open=false);$('#progress').textContent=''}
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.target.matches('input')&&!$('dialog[open]'))$('#fold').click()},{signal:session.signal})
+  $('#fold').onclick=()=>{revision++;opened.clear();all('.device').forEach(el=>el.open=false);$('#progress').textContent=''}
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.target.matches('input')&&!$('dialog[open]'))$('#fold').click()},{signal:session.signal})
   $('#dkRefresh').onclick=refresh
   try{$('#auto').checked=localStorage.dkAuto==='1'}catch{}
   $('#auto').onchange=()=>{try{localStorage.dkAuto=+$('#auto').checked}catch{}}
@@ -1936,7 +1942,21 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.target.matches('
     }
   },{signal:session.signal})
   refresh()
-  timer=setInterval(()=>{header();readings()},60000)
+  let dayUTC=today(),dayParis=paris(Date.now())
+  timer=setInterval(()=>{
+    if(dayUTC!==today()||dayParis!==paris(Date.now())){
+      dayUTC=today()
+      dayParis=paris(Date.now())
+      refresh()
+      return
+    }
+    for(const el of all('.device')){
+      const d=data.devices[+el.id.slice(3)]
+      el.querySelector('.row small').textContent=age({age:ageMinutes(d.r.lastSeen)})
+    }
+    header()
+    readings()
+  },60000)
 }
 function fermer(){
   revision++

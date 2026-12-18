@@ -223,6 +223,11 @@ def run(browser, w, h, k, shots):
     for s in (*expected.get(k,('Transcription opérationnelle','Surveiller · parcours d’activation','1 échec')),
               'au total · bulle · 30 j UTC','indisponible · 28 j clos' if k=='c' else '54 / 122 · 44,26 % · 28 j clos'):
         assert s in loc('#verdict').inner_text(),loc('#verdict').inner_text()
+    assert 'v2-1.3.0' in loc('#date').inner_text()
+    assert 'accès privé' in loc('#reads').text_content()
+    assert loc('dialog a[href="monitoring-v2.html#dk"]').inner_text().endswith('DictoKey (ancien écran)')
+    assert not loc('#scenario').count()
+    assert loc('#rest > details > summary').all_text_contents()==['Activation et usage','Abonnements et départs','Canaux et Play']
     if k=='e':
         loc('#q').fill('introuvable')
         assert 'Aucun résultat' in loc('#list').inner_text()
@@ -244,6 +249,12 @@ def run(browser, w, h, k, shots):
     if k=='c':
         sabotage('#verdict small:last-child','textContent','1ʳᵉ dictée · 0 · 28 j clos',missing)
     if k=='a':
+        assert 'Réécriture76' in loc('#usage').text_content()
+        assert '3 / ' in loc('#subs').text_content()
+        assert '1 / 1' in loc('#subs').text_content()
+        assert '24 / 89' in loc('#subs').text_content()
+        assert '291' in loc('#play').text_content()
+        assert loc('#dev0').inner_text().endswith('54 déclarations · 30 j UTC')
         sabotage('#devices','open',False,arrival)
         loc('#devices>summary').click()
         refresh()
@@ -253,6 +264,7 @@ def run(browser, w, h, k, shots):
         refresh()
         assert '7 échecs' in loc('#metric').inner_text() and '6 échecs' in loc('#dev0').inner_text()
         assert 'Intervenir' in loc('#verdict').inner_text()
+        data.update(insertions(data['devices']['devices'][:-1],jour,[0,6,0,0]))
         data[FB+'7d']=dict(ok=False)
         refresh()
         assert '1 partielle' in loc('#dkStatus').inner_text()
@@ -264,6 +276,7 @@ def run(browser, w, h, k, shots):
         loc('#verdict button').click()
         loc('#dev0 .identity').wait_for()
         assert loc('#dev0 .identity').inner_text()=='TEST·000A·fiction'
+        assert 'Sans champ6 / 60' in loc('#dev0').text_content()
         loc('#q').fill('test·004')
         assert loc('.device').count()==2
         loc('#reset').click()
@@ -289,6 +302,45 @@ def run(browser, w, h, k, shots):
         geometry()
         assert len(set(requests))==42,len(set(requests))
         print(w,'mutation 1 → 7, fiche 6, Intervenir, GA4 partielle, 42 routes avec paramètres')
+        assert '83 dictées' in loc('#activity').text_content()
+        assert len(requests)==14*5+28,Counter(requests)
+        loc('#pages button').first.click()
+        loc('#sort').select_option(index=2)
+        assert loc('.device').first.get_attribute('id')=='dev0'
+        loc('#filters label').last.click()
+        assert '38 résultats' in loc('#matches').inner_text()
+        loc('#filters label').nth(1).click()
+        assert '34 résultats' in loc('#matches').inner_text()
+        p.reload()
+        ready()
+        arrival()
+        assert '32 résultats' in loc('#matches').inner_text()
+        loc('#reset').click()
+        assert '36 résultats' in loc('#matches').inner_text()
+        data['insertions']['par_modele']={}
+        refresh()
+        assert '7 échecs' in loc('#metric').inner_text()
+        assert 'ModèleIndisponible' in loc('#diagnosis').text_content()
+        data['insertions']['total']+=1
+        data['stt-engine']['garde']['coupe']=dict(at=now.isoformat(),heures=20,seuilHeures=20)
+        refresh()
+        assert loc('#metric').inner_text().startswith('Indisponible')
+        assert 'Transcription coupée' in loc('#verdict').inner_text()
+        assert 'Bulle · indisponible' in loc('#dev0').inner_text()
+        del data[MON]['dau']
+        data['stt-engine']['garde']['coupe']=None
+        g=data['stt-engine']['sante']['groupes'][0]
+        g['30min'].update(tentatives=2,succes=0,echecs_techniques=2,dernier_succes_at=None,
+                          derniere_erreur=dict(at=now.isoformat(),origine='groq',cause='reseau',statut_initial=503))
+        refresh()
+        assert loc('#active').inner_text()=='Indisponible'
+        assert 'Panne de transcription' in loc('#verdict').inner_text()
+        js("localStorage.removeItem('monitoring_admin_token')")
+        requests.clear()
+        refresh()
+        assert sorted(requests)==sorted(INITIAL[3:5])
+        assert not loc('.device').count() and 'TEST·' not in loc('#dk').text_content()
+        print(w,'axes isolés, incohérence rejetée, coupure, panne, préférence, accès absent OK')
     assert not errors and not outside,(errors,outside)
     p.close()
 
