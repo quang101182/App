@@ -206,7 +206,7 @@ article .state{justify-self:end;font-weight:600;display:flex;align-items:center;
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.1.0</p>
+<p class="note version">v2-1.1.1</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -510,7 +510,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.1.0'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.1.1'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -664,36 +664,212 @@ let lectures=[], timer, generation=0, action=false
 const catalogue=sources(Date.now())
 const specs=['dk','dkpc','swp','jarvis'].map(id=>catalogue.find(s=>s.key==='engine-'+id))
 const view=$('#view')
+const adminDK=bases.dk+'/admin/'
+const complements={
+  az:['Azure',adminDK+'azure-etat'],
+  mon:['Monitoring DictoKey',catalogue.find(s=>s.key==='mon').url],
+  oem:['Rapport OEM',adminDK+'firebase-stats?period=7d']
+}
+const absent='non fournie par cette version de la passerelle'
+const echec=at=>'indisponible (lecture en échec à '+heure(at)+')'
+let infra={}, confirmation, retour=''
+async function chargerInfra(k,lot){
+  const token=jeton('dk')
+  let donnees,raison
+  if(!token)raison='accès indisponible'
+  else try{
+    const r=await fetch(complements[k][1],{headers:{Authorization:'Bearer '+token},
+      cache:'no-store',signal:AbortSignal.timeout(90000)})
+    if(r.status===404)raison=absent
+    else if(r.ok){
+      const d=await r.json()
+      if(objet(d)&&d.ok!==false&&!d.error)donnees=d
+    }
+  }catch{} // Même état qu'une erreur HTTP, sans exposer la réponse.
+  if(lot!==generation)return
+  const at=Date.now()
+  infra[k]={at,donnees,raison:donnees?'':raison||echec(at)}
+  render()
+}
+const compte=n=>Number.isSafeInteger(n)&&n>=0
+function champ(k,v,valider){
+  const r=infra[k]
+  const raison=r.raison||(v==null?absent:valider(v)?'':echec(r.at))
+  return {raison,v:raison?null:v}
+}
+function champs(){
+  const m=infra.mon.donnees
+  return {
+    az:champ('az',infra.az.donnees?.ressources,liste),
+    erreurs:champ('mon',m?.errors?.recent,liste),
+    langues:champ('mon',m?.summary?.transcribe?.top_langs,
+      v=>(objet(v)||Array.isArray(v)&&!v.length)&&Object.values(v).every(compte)),
+    oem:champ('oem',infra.oem.donnees?.aggregated?.attribution_v2617?.oem_kill_brand,
+      v=>liste(v)&&v.every(r=>typeof r.brand==='string'&&compte(r.count)))
+  }
+}
+function dateValide(t){
+  if(typeof t!=='string'||!/^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(t)||!Number.isFinite(Date.parse(t)))return false
+  const j=t.slice(0,10)
+  return new Date(j).toISOString().startsWith(j)
+}
+const internes=['authentification','essai','plafond_mois','limite_minute','limite_jour','configuration','taille','coupe_circuit']
+function evenement(e){
+  const at=e.ts||e.timestamp||e.date||e.at
+  const statut=Number(e.statut_initial??e.status)
+  const code=String(e.cause||e.code||e.error||'').toLowerCase()
+  const amont=e.provider||e.fournisseur||['provider','upstream','fournisseur'].includes(e.source)||
+    ['mai2','groq','fournisseur'].includes(e.origine)||code==='quota'
+  if(!amont&&(quotaJour(e)||internes.includes(code)||e.origine==='interne'||
+    /^(daily|minute|per_minute)_limit(_exceeded|_reached)?$/.test(code)))return null
+  const cause=({reseau:'réseau',http:'HTTP',reponse_inexploitable:'réponse inexploitable',
+    passerelle:'passerelle',quota:'quota fournisseur'})[code]
+  const detail=statut===429?(amont?'429 · quota fournisseur':'429 (cause inconnue)'):
+    (Number.isInteger(statut)&&statut>=100&&statut<600?'HTTP '+statut:'statut inconnu')+' · '+
+    (typeof cause==='string'?cause:'cause inconnue')
+  const valide=dateValide(at)
+  const delai=Date.now()-Date.parse(at)
+  const alerte=e.endpoint==='transcribe'&&valide&&delai>=0&&delai<1800000&&
+    (statut>=500&&statut<600||['reseau','reponse_inexploitable'].includes(code))
+  return {alerte,texte:(valide?date(at)+' Paris':'date inconnue')+' · '+safeText(e.endpoint||'opération inconnue')+' · '+detail}
+}
+const traduction={French:'Français',English:'Anglais',Spanish:'Espagnol',German:'Allemand',Italian:'Italien',
+  Portuguese:'Portugais',Dutch:'Néerlandais',Russian:'Russe',Chinese:'Chinois',Japanese:'Japonais',Korean:'Coréen',Arabic:'Arabe'}
+function parts(v){
+  const lignes=Object.entries(v).sort((a,b)=>b[1]-a[1])
+  const somme=rows=>rows.reduce((s,[,n])=>s+n,0)
+  const total=somme(lignes)
+  if(lignes.length>8)lignes.push(['Autres',somme(lignes.splice(7))])
+  return lignes.map(([lang,n])=>safeText(Object.hasOwn(traduction,lang)?traduction[lang]:lang)+' · '+n+' sur '+total+
+    (total?' · '+(n/total).toLocaleString('fr-FR',{style:'percent',maximumFractionDigits:1}):''))
+}
+function diagnostic({erreurs,oem,langues}){
+  const items=(erreurs.v||[]).map(evenement).filter(Boolean)
+  const recente=items.find(e=>e.alerte)
+  const alerte=recente&&!['cassé','coupé'].includes(verdict(lectures[0]))?
+    `<div class="incident" id="alerteMon">DictoKey Android · transcription · ${recente.texte}</div>`:''
+  const limite=erreurs.v?.length>=20
+  const bloc=(id,titre,champ,lignes,vide='aucune')=>`<section id="${id}"><p>${titre}</p>
+    <div class="source">${champ.raison||lignes.join('<br>')||vide}</div></section>`
+  const html=bloc('recent','Erreurs récentes · hors refus locaux'+(limite?
+    '<br>20 dernières erreurs de la passerelle, quotas compris, filtrées ici : la liste peut être incomplète — le détail fiable par moteur est dans les lignes ci-dessus':''),
+    erreurs,items.map(e=>e.texte),limite?'aucune erreur hors quota parmi les 20 dernières':'aucune')+
+    bloc('oem','Bannières OEM signalées · 7 jours clos · 1 par appareil et par jour · 15 marques au plus',
+      oem,(oem.v||[]).slice(0,15).map(r=>safeText(r.brand)+' · '+r.count))+
+    bloc('langues','Langues renseignées · toutes plateformes · 7 jours UTC · nombre et part des langues renseignées · au-delà de 8 langues, les 7 premières et Autres',
+      langues,parts(langues.v||{}))
+  return {html,alerte}
+}
+const permanentes=['dictokey-stt-bench','subwhisper-pro-mai','perso-stt-mai']
+function ressources(az){
+  const rows=az.v||[]
+  const noms=new Set([...permanentes,...rows.map(r=>r.nom).filter(n=>typeof n==='string'&&n.trim())])
+  return [...noms].map(nom=>{
+    const matches=rows.filter(r=>r.nom===nom)
+    const r=matches[0]
+    if(matches.length!==1||!dateValide(r.at)||Date.parse(r.at)>infra.az.at||
+       !['production','personnel'].includes(r.groupe)||typeof r.app!=='string'||!r.app.trim()||
+       !['coupe','alerte','ok'].includes(r.niveau))return {nom,niveau:'inconnu'}
+    return r
+  })
+}
+const identite=r=>safeText(r.nom+' · '+(r.groupe==='production'?'Production · compte Azure se7en':'Personnel · compte Azure séparé')+' · '+r.app)
+function azure(az){
+  const rows=ressources(az)
+  const inconnus=rows.filter(r=>r.niveau==='inconnu')
+  const n=inconnus.length
+  const bilan=az.raison||(az.v.length?'':'aucune ressource fournie · ')+(n?
+    (n===1?'1 état inconnu':n+' états inconnus'):rows.length+' états datés')
+  const conseil='Vérifier l’origine du volume avant de rouvrir. Remplacer la clé si l’usage est suspect.'
+  const incidents=rows.map(r=>{
+    const quand=date(r.at)+' Paris'
+    if(r.niveau==='alerte')return `<div class="incident">Azure · Alerte le ${quand} · ${identite(r)}. Vérifier l’origine du volume.</div>`
+    if(r.niveau!=='coupe')return ''
+    return `<div class="incident">Azure · Coupure le ${quand} · ${identite(r)}<br>
+      Seules les routes dépendantes sont concernées. ${conseil}<br>
+      ${confirmation===r?`Rouvrir ${identite(r)} ? La dépense peut reprendre.<br>
+        <button data-az="annuler">Annuler</button> <button data-az="confirmer">Confirmer la réouverture</button>`:
+        `<button data-az="ouvrir" data-res="${safeText(r.nom)}">Rouvrir</button>`}</div>`
+  })
+  const tete=incidents.filter((_,i)=>rows[i].niveau==='coupe').join('')+
+    incidents.filter((_,i)=>rows[i].niveau==='alerte').join('')
+  const detail=az.raison||rows.filter(r=>r.niveau==='ok').map(r=>identite(r)+' · dernier état OK le '+date(r.at)+' Paris').join('<br>')||
+    (az.v.length?'États signalés en tête':'aucune ressource fournie')
+  const note='Azure · '+bilan+' · surveillance Azure non prouvée'+
+    (n&&!az.raison?'<br>Vérifier la surveillance · '+inconnus.map(r=>safeText(r.nom)).join(', '):'')
+  return {tete,detail,note}
+}
+async function reouverture(b){
+  const mode=b.dataset.az,lot=generation,token=jeton('dk')
+  const cible=mode==='ouvrir'?ressources(champs().az).find(r=>r.nom===b.dataset.res):confirmation
+  confirmation=null
+  retour=''
+  if(mode==='annuler')return render()
+  if(!token||cible?.niveau!=='coupe')return message('Accès ou coupure indisponible')
+  action=true
+  render()
+  try{
+    if(mode==='ouvrir'){
+      await chargerInfra('az',lot)
+      if(lot!==generation)return
+      const r=ressources(champs().az).find(r=>r.nom===cible.nom)
+      if(r&&['at','niveau','groupe','app'].every(k=>r[k]===cible[k]))confirmation=r
+      else retour='Coupure modifiée ou non vérifiable, demande annulée'
+      return
+    }
+    const res=safeText(cible.nom)
+    let accepte=false
+    try{
+      const r=await fetch(adminDK+'azure-rouvrir?res='+encodeURIComponent(cible.nom),
+        {method:'POST',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(90000)})
+      if(lot!==generation)return
+      if(!r.ok){retour=res+' · échec de réouverture · HTTP '+r.status;return}
+      accepte=(await r.json()).ok===true
+    }catch{} // Résultat incertain, relire avant toute nouvelle tentative.
+    if(lot!==generation)return
+    retour=res+(accepte?' · demande acceptée':' · résultat inconnu')+' · relecture en cours'
+    render()
+    await chargerInfra('az',lot)
+    if(lot!==generation)return
+    const az=champs().az
+    const r=ressources(az).find(r=>r.nom===cible.nom)
+    retour=res+(accepte?' · demande acceptée':' · résultat inconnu')+
+      (az.raison?', relecture '+az.raison:!r||r.niveau==='inconnu'?', état inconnu':', état relu · '+r.niveau)
+  }finally{
+    if(lot===generation){action=false;render()}
+  }
+}
 function render(){
   const ouverts=[...view.querySelectorAll('details[open]')].map(e=>e.id)
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.1.0'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.1.1'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
-  view.innerHTML=`<details id="info"><summary>${valides.length} passerelles lues sur 4 · 3 sources à brancher ${chevron}</summary>
-    <p>${valides.length} sources lues sur 7 (4 passerelles, Azure, monitoring DictoKey et rapport OEM). Azure et Infra en attente de raccordement. Date commune indisponible.</p>
+  const c=champs(),az=azure(c.az),diag=diagnostic(c)
+  const raisons={az:c.az.raison,mon:c.erreurs.raison||c.langues.raison,oem:c.oem.raison}
+  const nb=Object.values(raisons).filter(r=>!r).length
+  view.innerHTML=`<details id="info"><summary>${valides.length} passerelles lues sur 4 · ${nb} sources sur 3 ${chevron}</summary>
+    <p>${valides.length+nb} sources complètes sur 7 · heures de réception à Paris</p>
+    ${Object.entries(infra).map(([k,r])=>`<p>${complements[k][0]} · ${r.at?date(r.at)+' · ':''}${raisons[k]||'lue'}</p>`).join('')}
     ${lectures.map((r,i)=>`<p>${noms[i]} · ${r.erreur||r.attente?motif(r):r.lu?'réponse du '+date(r.lu)+' Paris':'lecture absente'}</p>`).join('')}
     ${inactif('Auto au retour après 5 min')}</details>
+    <div id="alertes" style="overflow-wrap:anywhere">${retour?`<p role="status">${retour}</p>`:''}${az.tete}${diag.alerte}</div>
     <h2>Passerelles et coupe-circuits</h2>
     <div id="states">${lectures.map(ligne).join('')}</div>
-    <div id="infoAzure"><p class="note" style="margin-top:12px">Azure : 3 ressources à l'état inconnu · surveillance non prouvée</p>
+    <div id="infoAzure"><p class="note" style="margin-top:12px">${az.note}</p>
     <p class="note">coût inconnu / non couvert</p></div>
     <h2>Moteurs</h2>
     <p class="note" style="margin-bottom:10px">DictoKey · ${!dk[0]?'choix Android inconnu':!dk[1]?'choix PC inconnu':dk[0]===dk[1]?'choix commun':'choix mixtes'} · Bascule manuelle</p>
     <div id="detail">${lectures.map(fiche).join('')}</div>
     <details class="body" id="azure"><summary>Ressources Azure ${chevron}</summary>
-    <p>Compte, groupe, application, dernier état daté et conseil</p>${source('azure-etat')}
-    ${inactif('Rouvrir')}</details>
-    <details class="body" id="diagnostic"><summary>Diagnostic DictoKey ${chevron}</summary>
-    <p>20 erreurs récentes hors quota · date Paris, opération, statut et cause</p>${source('mon.errors.recent')}
-    <p>Bannières OEM signalées · 7 jours clos · 1 par appareil et par jour · 15 marques au plus</p>${source('ga.attribution_v2617.oem_kill_brand')}
-    <p>Langues renseignées · toutes plateformes · 7 jours UTC · nombre et part des langues connues · au-delà de 8 langues, les 7 premières et Autres</p>${source('mon.summary.transcribe.top_langs')}</details>`
+    <div class="source">${az.detail}</div></details>
+    <details class="body" id="diagnostic"><summary>Diagnostic DictoKey ${chevron}</summary>${diag.html}</details>`
   for(const id of ouverts)if(document.getElementById(id))document.getElementById(id).open=true
   if(index>=0)document.getElementById(parent.id)?.querySelectorAll('button,summary')[index]?.focus({preventScroll:true})
-  $('#relire').disabled=action||lectures.some(r=>r.attente)
+  $('#relire').disabled=action||Object.values(infra).some(r=>!r.at)||lectures.some(r=>r.attente)
   if(action)view.querySelectorAll('button').forEach(b=>b.disabled=true)
 }
 
@@ -720,10 +896,14 @@ async function charger(i,lot){
 }
 function relire(){
   $('#notice').hidden=true
+  confirmation=null
+  retour=''
+  infra=Object.fromEntries(Object.keys(complements).map(k=>[k,{raison:'Lecture en cours'}]))
   const lot=++generation
   lectures=specs.map((_,i)=>({attente:true,lu:lectures[i]?.lu}))
   render()
   specs.forEach((_,i)=>charger(i,lot))
+  for(const k in complements)chargerInfra(k,lot)
 }
 const modal=$('#confirm')
 $('#cancel').onclick=()=>modal.close()
@@ -762,7 +942,8 @@ async function envoyer(i,lecture,cible){
 }
 view.onclick=e=>{
   const b=e.target.closest('button:not(:disabled)')
-  if(!b)return
+  if(!b||action)return
+  if(b.dataset.az)return reouverture(b)
   const i=Number(b.dataset.reprise??b.dataset.ligne),lecture=lectures[i]
   const d=lecture.data,g=d.garde,cible=d.moteurs?.[b.dataset.choix]
   if(!cible && b.dataset.reprise==null)return
@@ -776,7 +957,7 @@ view.onclick=e=>{
 }
 return {
   ouvrir(){relire();timer=setInterval(render,60000)},
-  fermer(){clearInterval(timer);generation++;modal.close();action=false;lectures=[];view.replaceChildren();$('#send').onclick=null}
+  fermer(){clearInterval(timer);generation++;modal.close();action=false;infra={};confirmation=null;lectures=[];view.replaceChildren();$('#send').onclick=null}
 }
 })()
 
