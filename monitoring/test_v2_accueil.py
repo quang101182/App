@@ -28,6 +28,8 @@ def jeu(cas):
     mon["subscriptions_google"].update(as_of=jour(2), active=7)
     if cas == "minuit":
         mon["dau"]["daily"].reverse()
+    if cas == "jourvide":   # v2-1.8.4 : juste après minuit UTC, jour sans utilisateur = {date, count:0} SANS by_platform
+        mon["dau"]["daily"][0] = dict(date=jour(0), count=0)
     if cas == "invalide":
         del mon["daily"]
     d["stt-cout"].update(aujourdhui=jour(0), apps=dict(dk=dict(jours={
@@ -99,7 +101,7 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
         await page.wait_for_function("!document.querySelector('#refresh').disabled")
         visites = await page.locator("#visites a").evaluate_all("aa=>aa.map(a=>a.querySelector('b').textContent)")
         attendu = str(data["visit"]["today"]) if "visit" in data else "indisponible"
-        assert visites == [attendu]*4, visites   # v2-1.8.3 : visites du jour lues dans les compteurs, jamais un 0 inventé
+        assert visites == [attendu]*4, visites   # v2-1.8.4 : visites du jour lues dans les compteurs, jamais un 0 inventé
         ms = await page.evaluate("""async()=>{await document.fonts.ready
           await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
           return Math.ceil(performance.now())}""")
@@ -123,10 +125,14 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
             assert "35 %" in action and "28 j" in action
         else:
             assert action == "Rien à faire aujourd’hui", (status, action)
+        if cas == "jourvide":
+            assert "Monitoring" not in status and duo.split()[0] == "0", (status, duo)
         if tokens:
             assert "utilisateurs : journée UTC · dictées : journée de Paris" in await texte("#periods"), "M2"
             if cas == "invalide":
                 assert await texte(".duo div:first-child strong") == "inconnu", "M3"
+            elif cas == "jourvide":
+                assert await texte(".duo div:first-child strong") == "0", duo
             else:
                 assert all(x in duo for x in ["19", "hier 20", "252", "hier 241"]), duo
                 assert "16/12" in await texte(".goals") and "3,03 $" in await texte(".goals")
@@ -230,7 +236,7 @@ async def main():
         for width in (412, 1400, 884):
             for cas in ((*CAS, "tous", "public", "http503") if width != 884 else ("tous",)):
                 await exercice(browser, cas, width)
-        for cas in ("quota", "panne", "seuils", "jarvis", "minuit"):
+        for cas in ("quota", "panne", "seuils", "jarvis", "minuit", "jourvide"):
             await exercice(browser, cas, 412)
         await planches(browser)
         await browser.close()

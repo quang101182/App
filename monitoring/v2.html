@@ -259,7 +259,7 @@ summary{min-height:46px}
 .badge{display:inline-block;background:#422923;color:#ff9e8e;padding:4px 8px;margin-top:6px;border-radius:4px;font-size:14px;font-weight:600}
 .device[open] .hint{display:none}
 .device[open] .chev{transform:rotate(180deg)}
-/* v2-1.8.3 (Quang) : offre et durée alignées à droite, en colonnes fixes, d'une fiche à l'autre */
+/* v2-1.8.4 (Quang) : offre et durée alignées à droite, en colonnes fixes, d'une fiche à l'autre */
 .device .row strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .device .droite{display:flex;align-items:center;gap:10px;flex:none}
 .device .droite .pill{min-width:78px;text-align:center;box-sizing:border-box}
@@ -437,7 +437,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.8.3</p>
+<p class="note version">v2-1.8.4</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -475,7 +475,7 @@ const $ = selector => document.querySelector(selector)
 const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>'
 const arrow = icon('M4 12h16m-7-7 7 7-7 7')
 const screens = {
-  home:'Vue d’ensemble', liens:'Mes apps et liens', dk:'DictoKey Android', dkpc:'DictoKey PC',   // v2-1.8.3 : noms voulus par Quang
+  home:'Vue d’ensemble', liens:'Mes apps et liens', dk:'DictoKey Android', dkpc:'DictoKey PC',   // v2-1.8.4 : noms voulus par Quang
   swp:'SubWhisper Pro', acq:'Acquisition', etsy:'Boutique Etsy', st:'Santé',
   sv:'StoryVoice', factory:'Factory', studio:'Studio'   // archives (v2-1.7.2 : StoryVoice suspendu le 09/12, rangé ici)
 }
@@ -510,7 +510,7 @@ const dateJour = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && 
 const moteurValide = v => typeof v.engine === 'string' && !!v.engine && nombres(v, 'errors_today')
   && (!v.last_error || Number.isFinite(Date.parse(v.last_error.ts)));
 const contrats = {
-  mon: v => liste(v.daily) && liste(v.dau?.daily) && v.dau.daily.every(j => nombres(j.by_platform, 'mobile'))
+  mon: v => liste(v.daily) && liste(v.dau?.daily) && v.dau.daily.every(j => mobileDu(j) !== undefined)
     && nombres(v.errors, 'total') && liste(v.errors.recent)
     && v.errors.recent.every(e => e.endpoint !== 'transcribe' || Number.isFinite(Date.parse(e.ts))),
   stats: v => nombres(v.stats?.today, 'transcriptions', 'rewrites', 'corrections', 'translations') && objet(v.stats.estimated_cost_month),
@@ -549,6 +549,13 @@ const bases={
 }
 const issues=['mis_de_cote_clavier','sans_champ','sans_connexion','secours_echec']
 const entier=n=>Number.isSafeInteger(n)&&n>=0
+// v2-1.8.4 : un jour sans aucun utilisateur arrive sans détail par plateforme ({date, count:0}, passerelle DictoKey) — c'est 0, pas une panne
+// (constaté par Quang à 01:01, juste après minuit UTC : toute la source Monitoring était rejetée jusqu'au 1er utilisateur du jour)
+function mobileDu(j){
+  if(!j||typeof j!=='object')return undefined
+  if(j.by_platform!=null)return nombres(j.by_platform,'mobile')?j.by_platform.mobile:undefined
+  return j.count===0?0:undefined
+}
 function bilan(v){
   if(!entier(v.total)||!dateJour(v.depuis)||!objet(v.par_appareil)) return false
   let total=0
@@ -700,8 +707,8 @@ function produits(data,tokens,jour,now){
   duo.hidden=!tokens.dk
   $('#periods').textContent=tokens.dk?'utilisateurs : journée UTC · dictées : journée de Paris':'— non suivi ici'
   const daily=data.mon?.dau.daily||[]
-  const mobile=i=>(daily.some(d=>d.date!=null)?
-    daily.find(d=>d.date===moins(utc(now),i)):daily[i])?.by_platform.mobile
+  const mobile=i=>mobileDu(daily.some(d=>d.date!=null)?
+    daily.find(d=>d.date===moins(utc(now),i)):daily[i])
   function dictees(j){
     const moteurs=Object.values(data.cout?.apps.dk.jours[j]||{})
     return moteurs.length?moteurs.reduce((n,m)=>n+m.n,0):null
@@ -764,7 +771,7 @@ function render(rows,tokens,now){
   objectifs(data,now,jour,rate,tokens.dk)
   visites(data,rows)
 }
-// v2-1.8.3 (Quang 19/12) : visiteurs du jour des sites en production, comme l'ancienne Vue d'ensemble (compteurs déjà lus, aucune requête en plus)
+// v2-1.8.4 (Quang 19/12) : visiteurs du jour des sites en production, comme l'ancienne Vue d'ensemble (compteurs déjà lus, aucune requête en plus)
 function visites(data,rows){
   const sites=[['se7','Se7en AI'],['dk','DictoKey'],['swp','SubWhisper Pro'],['lnk','Page de liens']]
   $('#visites').innerHTML=sites.map(([slug,nom])=>{
@@ -779,7 +786,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.8.3'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.8.4'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1440,7 +1447,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.8.3'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.8.4'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1745,7 +1752,7 @@ function active(){
   const matches=rows.some(r=>r.date!=null)?rows.filter(r=>r.date===today()):rows.slice(0,1)
   if(matches.length!==1||utc(stamp('mon'))!==today())return null
   const row=matches[0]
-  return entier(row?.by_platform?.mobile)?row.by_platform.mobile:null
+  return entier(mobileDu(row))?mobileDu(row):null
 }
 const {panne,recentes,dernier}=sante
 function health(){
@@ -1789,7 +1796,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.8.3'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.8.4'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2075,7 +2082,7 @@ function activity(){
 }
 function usage(){
   const rows=get('mon')?.daily
-  const history=Array.from({length:7},(_,i)=>liste(rows)?rows.find(r=>r.date===moins(today(),6-i))?.by_platform?.mobile:null)
+  const history=Array.from({length:7},(_,i)=>liste(rows)?mobileDu(rows.find(r=>r.date===moins(today(),6-i))):null)
   return fold('Activité mobile','<div id="activity"></div>'+
     box('Appels mobiles · toutes issues · UTC',history.map((v,i)=>line(days(6-i),num(v))+bar(num(v),Math.max(...history.filter(entier)))).join(''))+
     grid(box('Pays actifs · '+closed(7),reportRows(ga(7,'top_countries'),r=>r.country,'active_users')),
@@ -2383,7 +2390,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.8.3'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.8.4'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2601,7 +2608,7 @@ function comptesLiens(src){
 
 async function ouvrirLiens(){
  const main=$('#liens')
- main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.8.3</small></header><div role="status">Lecture de la liste…</div>'
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.8.4</small></header><div role="status">Lecture de la liste…</div>'
  const vue=main.lastElementChild
  try{
    const r=await fetch('data/liens.json',{cache:'no-store'})
@@ -2716,7 +2723,7 @@ function renderEtsyShop(resume) {
     `<p class="${new Date(x.date+'T23:59:00') < Date.now() ? 'note' : ''}"><b>${jm(x.date)}</b> · ${safeText(x.quoi ?? '')}</p>`).join('') : '';
   const liens = Array.isArray(e.liens) ? e.liens.filter(l => /^https?:\/\//i.test(l?.url)).map(l =>
     `<a href="${safeText(l.url)}" target="_blank" rel="noopener noreferrer">${safeText(l.nom || l.url)} ↗</a>`).join('') : '';
-  return `<header class="row"><h1>Boutique Etsy</h1><small>v2-1.8.3</small></header>
+  return `<header class="row"><h1>Boutique Etsy</h1><small>v2-1.8.4</small></header>
     <p>${safeText(e.boutique)}${e.ouverte ? ' · ouverte le '+jm(e.ouverte) : ''}</p>
     <p class="note">${date} ${stale}${vieux ? ' · Actualiser les statistiques et la publicité Etsy dans le relais.' : ''}</p>`
     + liens + bilanHtml + kpis + sources + pubLine + (points ? '<h2>Échéances</h2>'+points : '')
