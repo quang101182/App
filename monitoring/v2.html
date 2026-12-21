@@ -122,6 +122,8 @@ body:has(dialog[open]){overflow:hidden}
 .duo strong.long{font-size:clamp(24px,8vw,48px)}
 .card,.goals a,.sites a,.stats>div,#todo strong{min-width:0;overflow-wrap:anywhere}
 #periods,.version{margin-top:7px}
+#vl{grid-column:1/-1}   /* v2-1.9.0 : 4e carte, sur toute la largeur sous les 3 autres */
+.courbe{width:100%;height:64px;margin:8px 0 2px;stroke:var(--gold)}
 .version{text-align:center}
 #refresh:disabled,#relire:disabled{opacity:.6}
 @media(min-width:1051px){.entry{flex-wrap:wrap;gap:2px 8px;padding:8px 0}}
@@ -426,6 +428,7 @@ a.link{display:inline-flex;align-items:center}
 </div><p class="note" id="periods"></p></a>
 <a class="card" id="pc" href="#dkpc"><div class="row">DictoKey PC</div><div class="metrics"></div></a>
 <a class="card" id="swp" href="#swp"><div class="row">SubWhisper Pro</div><div class="metrics"></div></a>
+<a class="card" id="vl" href="#vl"><div class="row">Vertical Launcher</div><div class="metrics"></div></a>
 </div>
 <div class="row day"><h2>Visites des sites</h2><span class="note">aujourd’hui · journée UTC</span></div>
 <div class="sites" id="visites"></div>
@@ -437,7 +440,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.8.4</p>
+<p class="note version">v2-1.9.0</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -476,11 +479,11 @@ const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+pat
 const arrow = icon('M4 12h16m-7-7 7 7-7 7')
 const screens = {
   home:'Vue d’ensemble', liens:'Mes apps et liens', dk:'DictoKey Android', dkpc:'DictoKey PC',   // v2-1.8.4 : noms voulus par Quang
-  swp:'SubWhisper Pro', acq:'Acquisition', etsy:'Boutique Etsy', st:'Santé',
+  swp:'SubWhisper Pro', vl:'Vertical Launcher', acq:'Acquisition', etsy:'Boutique Etsy', st:'Santé',   // v2-1.9.0 : Vertical Launcher (Play Store, 21/12/2026)
   sv:'StoryVoice', factory:'Factory', studio:'Studio'   // archives (v2-1.7.2 : StoryVoice suspendu le 09/12, rangé ici)
 }
 
-const titresSuivi={dkpc:'DictoKey PC',swp:screens.swp,acq:screens.acq}
+const titresSuivi={dkpc:'DictoKey PC',swp:screens.swp,vl:screens.vl,acq:screens.acq}
 const moderne=id=>['st','dk','etsy','liens',...Object.keys(titresSuivi)].includes(id)
 const menu = Object.entries(screens).map(([id,name],i) =>
   (id==='sv'?'<h2>Archives</h2>':'')+'<a class="entry" href="#'+id+'"><i>'+
@@ -618,6 +621,9 @@ function sources(now){
   admin('usage','Usage PC','usage?jours=30','dkpc',v=>contrats.usage(v)&&v.jours===30)
   admin('licences','Licences PC','licences','dkpc')
   admin('swp','SubWhisper Pro','swp/overview','swp')
+  // v2-1.9.0 : Vertical Launcher n'a aucun accès Internet ; ses seuls chiffres sont les rapports Google Play, lus par la passerelle DictoKey (même compte développeur).
+  admin('vlplay','Rapports Play · Vertical Launcher','play-app-stats?app=vl','dk',v=>v.ok===true&&['donnees','en_attente'].includes(v.etat)&&objet(v.stabilite)
+    &&(v.etat==='en_attente'||nombres(v.installations,'appareils_actifs','installations_28j')&&dateJour(v.installations.derniere_date)),'vl')
   for(const [app,label,selector] of [['dk','Android'],['dkpc','PC'],['swp','Pro','swp'],
     ['st','Sous-titrage','soustitrage'],['st','Jarvis','jarvis']]){
     admin('engine-'+(selector||app),'Moteur '+label,'stt-engine'+(selector?'?app='+selector:''),
@@ -681,8 +687,16 @@ function actions(etat){
     add('Voir l’appareil '+etat.appareil.modele,etat.appareil.echecs+' échecs d’insertion sur 30 j','dk',true)
   const age=(Date.parse(etat.jour)-Date.parse(etat.play))/86400000
   if(age>3) add('Chiffres Play du '+dateFr(etat.play)+' : à recontrôler','Rapport vieux de '+age+' jours','dk')
+  const vl=etat.vl
+  for(const [k,label] of [['plantages','Plantages'],['blocages','Blocages']]){
+    const v=vl?.stabilite?.[k],seuil=vl?.stabilite?.seuils?.[k+'_pct']
+    if(v&&Number.isFinite(seuil)&&v.pct>=seuil)
+      add('Vertical Launcher : '+label.toLowerCase()+' au-dessus du seuil Google',v.pct.toLocaleString('fr-FR')+' % pour un seuil de '+seuil.toLocaleString('fr-FR')+' %','vl',true)
+  }
   if(etat.activation!=null&&etat.activation<40)
     add('Regarder l’accueil de l’app (activation '+pct(etat.activation>=39.5?etat.activation:Math.round(etat.activation))+')','Sous le seuil de 40 % sur 28 j','dk')
+  const ageVl=vl?.installations?(Date.parse(etat.jour)-Date.parse(vl.installations.derniere_date))/86400000:0
+  if(ageVl>7) add('Rapports Play de Vertical Launcher du '+dateFr(vl.installations.derniere_date)+' : à recontrôler','Rapport vieux de '+ageVl+' jours','vl')
   if(!result.length && etat.sources.every(s=>!s.attendue||s.etat==='lue'))
     add('Rien à faire aujourd’hui')
   return result.slice(0,3)
@@ -731,6 +745,13 @@ function produits(data,tokens,jour,now){
   const clients=data.swp?.customers_list.filter(c=>!swpIsTest(c.email)&&!c.revoked)
   metrics('#swp',tokens.swp,[[clients?.length,'clients en cours'],[clients?.filter(c=>c.plan==='trial').length,'essais en cours'],
     [data.swp?.usage_this_month.transcriptions,'transcriptions ce mois']])
+  // v2-1.9.0 : Vertical Launcher. « En attente » tant que Google n'a publié aucun rapport (ce n'est pas une panne).
+  const V=data.vlplay
+  if(V?.etat==='en_attente')$('#vl .metrics').innerHTML='<p class="note">En attente des premiers rapports Google Play · seule source de l’appli (aucun accès Internet)</p>'
+  else metrics('#vl',tokens.dk,[[V?.installations?.appareils_actifs,'appareils actifs'],[V?.installations?.installations_28j,'installations · 28 j'],
+    [V?(V.notes?.moyenne!=null?V.notes.moyenne.toLocaleString('fr-FR',{maximumFractionDigits:2}):'aucune'):null,'note Play'],
+    [V?(V.stabilite?.plantages?V.stabilite.plantages.pct.toLocaleString('fr-FR')+' %':'—'):null,V?.stabilite?.plantages?'plantages · 28 j':'plantages · non publiés']])
+  if(V?.installations)$('#vl .metrics').insertAdjacentHTML('beforeend','<p class="note">Rapport Google du '+dateFr(V.installations.derniere_date)+'</p>')
 }
 function objectifs(data,now,jour,rate,active){
   const devices=data.dev?.devices.filter(d=>!/^pc_/i.test(d.deviceId))
@@ -763,7 +784,7 @@ function render(rows,tokens,now){
   const rate=activation(data.fun)
   couverture(rows,!Object.values(tokens).some(Boolean))
   const todo=actions({sources:rows,jour,activation:rate,play:data.play?.aggregated.last_data_date,
-    moteur:incident(data,now),appareil:appareil(data.ins,data.dev)})
+    moteur:incident(data,now),appareil:appareil(data.ins,data.dev),vl:data.vlplay})
   $('#todo').innerHTML=todo.map(a=>a.id?
     '<a href="'+legacy(a.id)+'"><div><strong class="'+(a.incident?'fault':'')+'">'+safeText(a.titre)+'</strong><small>'+safeText(a.motif)+'</small></div>'+arrow+'</a>':
     '<p>'+icon('M4 12l5 5L20 6')+'<strong>'+a.titre+'</strong></p>').join('')||'<p>Lecture en cours…</p>'
@@ -786,7 +807,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.8.4'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.9.0'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1447,7 +1468,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.8.4'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.9.0'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1796,7 +1817,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.8.4'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.9.0'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2321,6 +2342,7 @@ function specs(){
   if(id==='dkpc')return [
     get('licences','Licences',v=>contrats.licences(v)&&v.licences.every(l=>typeof l.actif==='boolean')),
     get('usage','Usage',v=>v.jours===30&&liste(v.serie)&&v.serie.length&&v.serie.every(x=>dateJour(x.jour))),engine]
+  if(id==='vl')return [get('vlplay','Rapports Google Play')]
   if(id==='swp')return [get('swp','Clés',v=>liste(v.customers_list)&&v.customers_list.every(c=>
     typeof c.revoked==='boolean'&&typeof c.plan==='string'&&typeof c.email==='string'&&!!c.email)),engine]
   const counters=all.filter(s=>/^(visit|click)/.test(s.key)).map(s=>{
@@ -2356,7 +2378,7 @@ function ouvrir(key){
     <button id="reload">Actualiser</button></header><div id="hero"></div>
     <div class="row"><button id="access" onclick="suivi.go('sources')"></button><span id="health"></span></div>
     <div id="rest"></div><details id="sources"><summary>Lectures par source</summary><div id="reads"></div></details>
-    <footer><button onclick="scrollTo(0,0)">↑ Haut de page</button><a href="monitoring-v2.html#${id}">Ancien écran ↗</a></footer>`
+    <footer><button onclick="scrollTo(0,0)">↑ Haut de page</button>${id==='vl'?'<a href="https://se7enai.com/vertical-launcher/" target="_blank" rel="noopener noreferrer">Page produit ↗</a>':`<a href="monitoring-v2.html#${id}">Ancien écran ↗</a>`}</footer>`
   $('#reload').onclick=()=>refresh()
   refresh(false)
   timer=setInterval(render,60000)
@@ -2386,11 +2408,11 @@ function render(){
     const cause=r.nom
     issues.push([2,cause+(r.etat==='attente'?' · en attente':!r.attendue?' · accès indisponible':' indisponible'),jump('Contrôler la lecture','sources'),cause])
   }
-  const screen=id==='dkpc'?pc(count,issues.length?'':note):id==='swp'?pro(issues,note):acquisition(issues)
+  const screen=id==='dkpc'?pc(count,issues.length?'':note):id==='swp'?pro(issues,note):id==='vl'?vertical(issues):acquisition(issues)
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.8.4'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.9.0'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2398,7 +2420,7 @@ function render(){
     <p id="reason">${title}</p><div id="action">${next}</div>
     ${issues.length>1?jump('Autres alertes · '+(issues.length-1),'sources'):''}${screen.note||''}</div>`
   $('#access').textContent=(id==='dkpc'?'Fraîcheur des sources':launched?count+' sources lues · détail':'Accès indisponible')+' ↗'
-  $('#health').innerHTML=dest(extra)
+  $('#health').innerHTML=screen.lien||dest(extra)
   $('#reads').innerHTML='<small>Réceptions · Paris</small>'+issues.slice(1).map(([,t,a])=>'<p>'+t+'</p>'+a).join('')+
     all.map(r=>line(r.nom,r.date?'Lue le '+stamp(r.date):r.etat==='attente'?'En attente':!r.attendue?'Accès indisponible':off+' · '+stamp(r.tentative))).join('')+
     (n<all.length?link('Relire les sources','refresh()'):'')
@@ -2474,6 +2496,75 @@ function pro(issues,note){
     note,open:'tasks',extra:'Santé · coûts Pro',
     blocks:block('tasks','À traiter',todo)+block('sales','Ventes et droits',sales,share)+
       block('usage','Usage et archives',usage)+dest('Acquisition · vitrine Pro','#acq')}
+}
+// v2-1.9.0 (21/12/2026) : Vertical Launcher. Une seule source, les rapports Google Play (passerelle DictoKey /admin/play-app-stats?app=vl).
+// L'appli n'a aucun accès Internet : rien n'est mesuré dans l'appli. Google publie avec plusieurs jours de retard ; ses dates font foi.
+const VL_CONSOLE='https://play.google.com/console/u/0/developers/6851125870426096202/app/4972209710590665530/'
+const VL_OBJECTIF=1000   // stratégie Play Store (21/12/2026) : 1 000 installations actives = réexamen d'un soutien financier
+function vertical(issues){
+  const V=data('vlplay'),I=V?.installations,F=V?.fiche,N=V?.notes,S=V?.stabilite,P=V?.pays_actifs
+  const nb=n=>Number.isFinite(n)?n.toLocaleString('fr-FR'):off
+  const taux=n=>Number.isFinite(n)?n.toLocaleString('fr-FR',{maximumFractionDigits:2})+' %':off
+  const jour=s=>dateJour(s)?isoFr(s):off
+  const decale=(s,n)=>new Date(Date.parse(s+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
+  const pays=c=>{try{return new Intl.DisplayNames(['fr'],{type:'region'}).of(c)}catch{return c}}
+  if(V?.etat==='en_attente')issues.push([2,'Google n’a encore publié aucun rapport',jump('Voir ce qui sera suivi','installs'),'Rapports Google'])
+  if(V?.relecture_echouee)issues.push([1,'Relecture Google en échec · dernier état gardé',jump('Contrôler la lecture','sources'),'Rapports Google'])
+  const age=I?Math.round((Date.parse(utc(Date.now()))-Date.parse(I.derniere_date))/86400000):0
+  if(age>7)issues.push([1,'Rapport Google vieux de '+age+' jours',jump('Voir les installations','installs'),'Rapports Google'])
+  for(const [k,label] of [['plantages','Plantages'],['blocages','Blocages']]){
+    const v=S?.[k],seuil=S?.seuils?.[k+'_pct']
+    if(v&&v.pct>=seuil)issues.push([3,label+' au-dessus du seuil Google · '+taux(v.pct),jump('Voir la stabilité','stabilite'),'Stabilité'])
+  }
+  if(N?.moyenne!=null&&N.moyenne<4)issues.push([1,'Note Play sous 4 · '+N.moyenne.toLocaleString('fr-FR',{maximumFractionDigits:2}),jump('Voir les notes','notes'),'Notes'])
+  const attente=V?.etat==='en_attente'
+  const rien=texte=>box(attente?'En attente de Google':missing('vlplay'),'<p>'+texte+'</p>')
+  function courbe(serie){
+    if(!serie||serie.length<2)return ''
+    const max=Math.max(1,...serie.map(p=>p.actifs)),w=300,h=60
+    const pts=serie.map((p,i)=>(i*w/(serie.length-1)).toFixed(1)+','+(h-2-(h-4)*p.actifs/max).toFixed(1)).join(' ')
+    return `<svg class="courbe" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Appareils actifs, du ${jour(serie[0].date)} au ${jour(serie.at(-1).date)}"><polyline points="${pts}" vector-effect="non-scaling-stroke"/></svg>`+
+      `<small>Appareils actifs · ${jour(serie[0].date)} → ${jour(serie.at(-1).date)} · maximum ${nb(max)}</small>`
+  }
+  const jalons=I?[14,30,90].map(n=>{
+    const d=decale(I.premiere_date,n),p=I.serie.find(x=>x.date===d)
+    return line('J+'+n+' · '+jour(d),p?nb(p.actifs)+' actifs':d>I.derniere_date?'à venir':off)
+  }).join('')+'<small>Jours comptés depuis le premier rapport Google ('+jour(I.premiere_date)+').</small>':''
+  const installs=!I?rien('Google n’a encore publié aucun rapport d’installations pour cette appli. Il les publie avec plusieurs jours de retard ; les appareils de test peuvent ne pas y figurer.'):
+    grid(box('Parc au '+jour(I.derniere_date),line('Appareils actifs',nb(I.appareils_actifs))+line('Installations · cumul',nb(I.installations_cumul))+
+        line('Perte nette depuis le '+jour(I.premiere_date),nb(I.perte_nette))+courbe(I.serie)),
+      box('28 derniers jours publiés',line('Installations',nb(I.installations_28j))+line('Désinstallations',nb(I.desinstallations_28j))+
+        line('Nouveaux utilisateurs',nb(I.utilisateurs_acquis_28j))+'<small>Du '+jour(decale(I.derniere_date,-27))+' au '+jour(I.derniere_date)+' · jours de Google</small>'),
+      box('Jalons de la stratégie',jalons))
+  const groupe=(titre,l)=>l?.length?box(titre,l.slice(0,6).map(s=>line(esc(s.nom==='Other'?'Autres (regroupés par Google)':s.nom),nb(s.visiteurs)+' visiteurs · '+nb(s.acquisitions)+' install.')).join('')):''
+  const fiche=!F?rien('Aucun rapport de la fiche du store publié pour l’instant.'):
+    grid(box('Fiche du store · 28 j',line('Visiteurs',nb(F.visiteurs_28j))+line('Installations depuis la fiche',nb(F.acquisitions_28j))+
+        line('Conversion',taux(F.conversion_28j))+'<small>Jusqu’au '+jour(F.derniere_date)+'</small>'),
+      F.regroupe_par_google?box('Pays et sources','<p>Google regroupe ces visites sous « Other » : pas de détail par pays ni par source à ce volume (même cas pour DictoKey).</p>'):
+        groupe('Sources des visites',F.sources)+groupe('Pays des visiteurs',F.pays))
+  const notes=!N?rien('Aucun rapport de notes publié pour l’instant.'):
+    box('Note au '+jour(N.derniere_date),line('Moyenne Google Play',N.moyenne!=null?N.moyenne.toLocaleString('fr-FR',{maximumFractionDigits:2})+' / 5':'Pas encore de note')+
+      line('Jours avec un nouvel avis',nb(N.jours_avec_nouvel_avis))+dest('Lire et répondre aux avis',VL_CONSOLE+'user-feedback/reviews'))
+  const vital=(nom,v,seuil)=>v?line(nom+' · '+nb(v.utilisateurs)+' utilisateurs',taux(v.pct)+' · seuil '+taux(seuil))+
+      `<span class="track"><i style="width:${Math.min(100,100*v.pct/seuil).toFixed(1)}%"></i></span>`:line(nom,'non publié · seuil '+taux(seuil))
+  const stabilite=!S?rien('Lecture des indicateurs de stabilité indisponible.'):
+    box('Utilisateurs touchés · '+jour(S.fenetre.debut)+' → '+jour(S.fenetre.fin),
+      vital('Plantages perçus',S.plantages,S.seuils.plantages_pct)+vital('Blocages perçus',S.blocages,S.seuils.blocages_pct)+
+      '<small>Seuils de « mauvais comportement » de Google sur 28 jours : au-delà, l’appli devient moins visible sur Google Play.'+
+      (!S.plantages&&!S.blocages?' Aucun taux publié : à faible volume, Google n’en publie pas (même cas pour DictoKey).':'')+'</small>'+
+      dest('Android vitals',VL_CONSOLE+'vitals/overview'))
+  const parc=!P?rien('Aucun rapport par pays publié pour l’instant.'):
+    box('Appareils actifs par pays · '+jour(P.date),P.pays.map(x=>line(x.pays==='autres'?'Autres pays':esc(pays(x.pays)),nb(x.actifs))).join(''))
+  const objectif=I?box('Objectif · '+nb(VL_OBJECTIF)+' installations actives',line('Aujourd’hui',nb(I.appareils_actifs)+' · '+taux(100*I.appareils_actifs/VL_OBJECTIF))+
+      `<span class="track"><i style="width:${Math.min(100,100*I.appareils_actifs/VL_OBJECTIF).toFixed(1)}%"></i></span>`+
+      '<small>Déclencheur fixé par la stratégie Play Store : réexaminer un soutien financier.</small>'):''
+  return {heading:'Appareils actifs · Google Play',value:I?I.appareils_actifs:attente?'En attente':missing('vlplay'),
+    caption:I?'Rapport Google du '+jour(I.derniere_date)+' · lu à '+time('vlplay')+' Paris':'Seule source : Google Play · lu à '+time('vlplay')+' Paris',
+    normal:'Rapports Google lus, aucun seuil dépassé.',cause:'Rapports Google',action:jump('Voir les installations','installs'),
+    note:'<small>L’appli n’a aucun accès Internet : rien n’est mesuré dans l’appli, tout vient des rapports Google Play.</small>',
+    lien:dest('Page produit','https://se7enai.com/vertical-launcher/')+dest('Play Console',VL_CONSOLE+'app-dashboard'),open:'installs',
+    blocks:block('installs','Installations',installs+objectif,I?'':attente?'en attente':missing('vlplay'))+block('fiche','Fiche du store',fiche)+
+      block('notes','Notes',notes)+block('stabilite','Stabilité',stabilite)+block('pays','Pays',parc)}
 }
 function previous(v){
   if(!liste(v.snapshots)||!v.snapshots.every(s=>dateJour(s.date)&&entier(s.public_total)))return
@@ -2608,7 +2699,7 @@ function comptesLiens(src){
 
 async function ouvrirLiens(){
  const main=$('#liens')
- main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.8.4</small></header><div role="status">Lecture de la liste…</div>'
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.9.0</small></header><div role="status">Lecture de la liste…</div>'
  const vue=main.lastElementChild
  try{
    const r=await fetch('data/liens.json',{cache:'no-store'})
@@ -2723,7 +2814,7 @@ function renderEtsyShop(resume) {
     `<p class="${new Date(x.date+'T23:59:00') < Date.now() ? 'note' : ''}"><b>${jm(x.date)}</b> · ${safeText(x.quoi ?? '')}</p>`).join('') : '';
   const liens = Array.isArray(e.liens) ? e.liens.filter(l => /^https?:\/\//i.test(l?.url)).map(l =>
     `<a href="${safeText(l.url)}" target="_blank" rel="noopener noreferrer">${safeText(l.nom || l.url)} ↗</a>`).join('') : '';
-  return `<header class="row"><h1>Boutique Etsy</h1><small>v2-1.8.4</small></header>
+  return `<header class="row"><h1>Boutique Etsy</h1><small>v2-1.9.0</small></header>
     <p>${safeText(e.boutique)}${e.ouverte ? ' · ouverte le '+jm(e.ouverte) : ''}</p>
     <p class="note">${date} ${stale}${vieux ? ' · Actualiser les statistiques et la publicité Etsy dans le relais.' : ''}</p>`
     + liens + bilanHtml + kpis + sources + pubLine + (points ? '<h2>Échéances</h2>'+points : '')

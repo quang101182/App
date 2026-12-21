@@ -28,7 +28,7 @@ def jeu(cas):
     mon["subscriptions_google"].update(as_of=jour(2), active=7)
     if cas == "minuit":
         mon["dau"]["daily"].reverse()
-    if cas == "jourvide":   # v2-1.8.4 : juste après minuit UTC, jour sans utilisateur = {date, count:0} SANS by_platform
+    if cas == "jourvide":   # v2-1.9.0 : juste après minuit UTC, jour sans utilisateur = {date, count:0} SANS by_platform
         mon["dau"]["daily"][0] = dict(date=jour(0), count=0)
     if cas == "invalide":
         del mon["daily"]
@@ -59,6 +59,9 @@ def jeu(cas):
                                        status=429, code="daily_limit", provider=cas == "panne")]
     d["overview"].update(customers_list=[dict(plan=p, revoked=False) for p in ("pro", "trial")])
     d["licences"]["licences"] = [dict(payant=True)]
+    # v2-1.9.0 : Vertical Launcher (rapports Google Play lus par la passerelle DictoKey) ; « en attente » = aucun rapport encore publié.
+    d["play-app-stats"] = dict(ok=True, app="vl", etat="en_attente", installations=None, fiche=None, notes=None, pays_actifs=None,
+                                stabilite=dict(seuils=dict(plantages_pct=1.09, blocages_pct=0.47), plantages=None, blocages=None))
     return d
 
 
@@ -101,7 +104,7 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
         await page.wait_for_function("!document.querySelector('#refresh').disabled")
         visites = await page.locator("#visites a").evaluate_all("aa=>aa.map(a=>a.querySelector('b').textContent)")
         attendu = str(data["visit"]["today"]) if "visit" in data else "indisponible"
-        assert visites == [attendu]*4, visites   # v2-1.8.4 : visites du jour lues dans les compteurs, jamais un 0 inventé
+        assert visites == [attendu]*4, visites   # v2-1.9.0 : visites du jour lues dans les compteurs, jamais un 0 inventé
         ms = await page.evaluate("""async()=>{await document.fonts.ready
           await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
           return Math.ceil(performance.now())}""")
@@ -149,11 +152,11 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
             assert await page.locator("#pc b").all_inner_texts() == ["3", "1"]
             assert await page.locator("#swp b").all_inner_texts() == ["2", "1", "2"]
             assert "ce mois" in await texte("#swp") and "30 j" in await texte("#pc")
-        total = {0: 12, 1: 20, 4: 27}[len(tokens)]
+        total = {0: 12, 1: 21, 4: 28}[len(tokens)]   # v2-1.9.0 : +1 lecture avec le jeton DictoKey (Vertical Launcher)
         assert len(appels) == len(set(appels)) == total, appels
         assert all(m == "GET" and auth == ("/admin/" in url) for url, m, auth in appels)
         assert all(urlsplit(url).path.split("/")[-1] in data for url, _, _ in appels)
-        assert await page.locator("#dots .off").count() == 28-total-bool(tokens)
+        assert await page.locator("#dots .off").count() == 29-total-bool(tokens)
         assert await page.locator("#dots .pending").count() == 0
         if cas not in ("echec", "invalide", "http503"):
             assert f"{total+bool(tokens)} sources lues sur {total+bool(tokens)}" in status
@@ -174,7 +177,7 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
             await page.screenshot(path=PREUVES/"bas-412.png")
         if cas == "tous":
             await page.locator("summary").click()
-            assert await page.locator("#readings time").count() == 28
+            assert await page.locator("#readings time").count() == 29
             if width == 412:
                 await page.screenshot(path=PREUVES/"sources-412.png")
             await page.locator("summary").click()
@@ -183,9 +186,9 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
                 await page.click("#all")
             assert await page.locator(nav).is_visible()
             links = await page.locator(nav+" a").evaluate_all("aa=>aa.map(a=>[a.getAttribute('href'),a.innerText])")
-            assert ["".join(name.split()) for _,name in links][5:8] == ["06Acquisition","07BoutiqueEtsy","08Santé"]
-            assert [url for url,_ in links][5:8] == ["#acq","#etsy","#st"]
-            assert [name[:2] for _,name in links[8:]] == ["09","10","11"]
+            assert ["".join(name.split()) for _,name in links][4:9] == ["05SubWhisperPro","06VerticalLauncher","07Acquisition","08BoutiqueEtsy","09Santé"]   # v2-1.9.0
+            assert [url for url,_ in links][4:9] == ["#swp","#vl","#acq","#etsy","#st"]
+            assert [name[:2] for _,name in links[9:]] == ["10","11","12"]
             assert [url for url, name in links[1:] if "ancien écran" in name] == [
                 "monitoring-v2.html#"+k for k in "sv factory studio".split()]   # v2-1.7.2 : bascule, seules les archives
             if width == 412:

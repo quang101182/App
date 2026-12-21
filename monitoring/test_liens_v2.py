@@ -55,7 +55,7 @@ def run(browser, w, h, html, shots):
         p.goto(URL+'#liens')
         loc = p.locator
         expect(loc('#liens [role=status]')).not_to_contain_text('Lecture de la liste')
-        assert 'v2-1.8.4' in loc('#liens').inner_text()
+        assert 'v2-1.9.0' in loc('#liens').inner_text()
         assert not loc('dialog a[href="monitoring-v2.html#liens"]').count()   # v2-1.7.2 : bascule
         if case in ('illisible', 'vide-json', 'url'):
             assert 'illisible' in loc('#liens').inner_text() and not loc('#liens section').count()

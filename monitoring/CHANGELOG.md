@@ -6,6 +6,13 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2-1.9.0 (v2.html) — 21/12/2026 · Vertical Launcher
+- Demande de Quang (21/12 16:15-16:17) : ajouter Vertical App Launcher Widget (Play Store) au tableau de bord, accueil compris, « de façon propre ». L'appli n'a AUCUN accès Internet : sa seule source est Google Play.
+- Source : passerelle DictoKey 1.25.0, `GET /admin/play-app-stats?app=vl` (rapports Google du même compte développeur + vitals de l'interface Reporting). `?app=dk` = témoin, recoupé avec `/admin/playstore-stats` (91 installations 28 j, 216 actifs).
+- Écran `#vl` (module suivi) : appareils actifs, installations et désinstallations 28 j, courbe, jalons J+14/J+30/J+90, objectif 1 000 installations actives (stratégie), fiche du store (« Other » de Google signalé), note, stabilité face aux seuils Google 1,09 % / 0,47 %, pays. État « en attente » tant que Google n'a rien publié (≠ panne).
+- Accueil : carte « Vertical Launcher » sous les 3 autres ; « Quoi faire ensuite » signale un seuil de stabilité dépassé ou un rapport de plus de 7 jours. Menu : 06 Vertical Launcher (les écrans suivants sont renumérotés).
+- Bancs : `test_vl_v2.py` (5 états × 3 largeurs + carte de l'accueil, sabotage du chiffre clé, 3 mutations du code rouges) ; `test_v2_accueil.py` 29 sources ; bancs PC, Pro, Acquisition, DictoKey, liens, Etsy, Santé, L0 et refonte verts.
+
 ## v2.74.0 — 04/12/2026
 - DictoKey › « Pourquoi ils partent » : le bandeau de lecture disait 2 choses fausses. (1) « App 2.80 en examen Google depuis le 01/12 » alors qu'elle est en ligne depuis le 01/12/2026 (constatée 19:54) : `DK_APP_280.enLigne` renseigné, le bandeau affiche « en ligne depuis le 01/12/2026 » et prévient qu'une période qui couvre cette date mélange les deux règles de questions. (2) « 6 événements de test du 01/12 (Samsung) inclus » : faux, la passerelle exclut les builds de test (`GA4_SANS_ROBOTS`, `gateway/src/index.js`) et aucun n'apparaît dans les chiffres ; remplacé par « Les événements de nos bancs de test (builds de test) sont exclus ». Banc `test_dk_tab.py` : version attendue v2.74.0, 2 contrôles de plus.
 
