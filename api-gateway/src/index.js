@@ -50,7 +50,7 @@ import { compterCout, coutGemini, moteurGroq, dureeWav, jourParis, lireCouts } f
 
 // v1.50 — route /api/glm → z.ai (Zhipu GLM, OpenAI-compatible). Cerveau swappable Jarvis (glm-4-plus).
 const SCOPED_EL_MAX = 4000;   // v1.78 (17/12) : 1500 -> 4000 requetes/jour (2 fabrications Gemini en parallele : Obon complet + 3 armees, 592 pieces)
-const VERSION = '1.81'; // Santé : vérifier l’activité non couverte après 2 h de silence.
+const VERSION = '1.82'; // 1.82 (22/12/2026) : PORTABLE_SECRET = code d'entrée propre au PC portable (voir checkBearer) ; le supprimer coupe le portable seul. 1.81 : Santé : vérifier l’activité non couverte après 2 h de silence.
                             // 1.80 (18/12/2026) : provenance et couverture des coûts STT par jour de Paris.
                            // 1.79 (18/12/2026) : santé des transcriptions par app et moteur, garde non prise en charge dans GET /admin/stt-engine.
                          // 1.78 (17/12/2026) : plafond du jeton ElevenLabs restreint 1500 -> 4000 requetes/jour. 1.77 (17/12/2026) : jeton RESTREINT a ElevenLabs (secret ELEVENLABS_SCOPED_SECRET) pour l'executant Gemini -- valable sur /api/elevenlabs/* SEULEMENT, plafond SCOPED_EL_MAX requetes par jour (Paris) en KV, refuse partout ailleurs (il n'est pas dans wsSecrets). Le borner limite la perte s'il fuyait chez Google. 1.76 (09/11) : POST /api/fal-queue -- file d'attente fal (deposer une demande, lire son etat / son resultat) pour les generations longues (video) que fal.run synchrone perdait en 524 au bout de 100 s ; /api/fal inchangee. 1.75 (06/10) : cout des transcriptions par app et par moteur (P8) -- un evenement KV par transcription (aucune perte en parallele), jours clos consolides, GET /admin/stt-cout lu par le dashboard (onglet Moteurs). Routes generiques /api/groq|openai|openrouter|gemini comptees quand elles transcrivent ; app = X-Stt-App > origine whisper.se7enai.com > autre. Module src/stt_cout.js (copie identique dans les 4 passerelles). 1.74 (05/10) : 1.74 (05/10) : cles d'API en cache memoire 60 s par isolat + lectures KV > 1 s tracees ('#kv-lent') -- GROQ_KEY a 5 s au datacenter CDG. 1.73 (05/10) : /config liste les NOMS de cles (1 list au lieu de 17 lectures) -- key:GROQ_KEY se lisait en 5,08 s au datacenter CDG ; journal de mesure 1.71-1.72 retire. 1.72 (05/10) : [config-timing] detaille chaque lecture lente et chaque test YouTube. 1.71 (05/10) : journal [config-timing] (auth / config / colo) pour la lenteur mobile. 1.70 (05/10) : /config rapide (lectures KV en parallele, test YouTube borne a 1,5 s, t_ms dans la reponse) -- 5,1 s depuis le reseau mobile faisait passer la LED GWY de SubWhisper au rouge. 1.69 (05/10) : alerte panne MAI seulement a la 2e panne en < 10 min (un 520 isole rattrape par le reessai alertait pour rien). 1.68 (03/10) : app `jarvis` (menu restreint MAI / Groq, defaut Groq) dans l'interrupteur du dashboard ; X-Stt-App: jarvis impute ses pannes et ses secondes a part. 1.67 (03/10) : secondes MAI facturees comptees par app (jour + mois), lues au dashboard. 1.66 (03/10) : seuls 5xx/401/403/429/reseau comptent comme panne MAI (un 400 = la requete, pas MAI). 1.65 (03/10) : /admin/stt-engine accepte aussi DASH_STT_TOKEN (jeton du dashboard, limite a cette route). 1.64 (03/10) : MAI-Transcribe-2 pour le sous-titrage -- POST /api/mai (relais Azure, compteur 60/min), GET /api/stt-engine?app=, GET|POST /admin/stt-engine?app= (interrupteur PAR APP pilote au dashboard), alerte Telegram <= 1/h sur panne MAI, AUCUNE bascule auto. Module src/stt_moteur.js.
@@ -2962,6 +2962,8 @@ async function timingSafeEqual(a, b) {
  * Uses constant-time comparison to prevent timing attacks.
  * Returns null if valid, or a 401/503 Response if invalid/missing.
  */
+const ROUTES_QUI_RENDENT_UNE_CLE = new Set(['/api/studio-secret', '/api/elevenlabs/v1/user']);
+
 async function checkBearer(request, expectedSecret, secretName, env = null) {
   // Accepte une valeur unique OU une liste (rotation sans coupure : on tolère
   // l'ancien secret le temps que toutes les apps installées soient mises à jour).
@@ -2979,6 +2981,11 @@ async function checkBearer(request, expectedSecret, secretName, env = null) {
   for (let i = 0; i < expected.length; i++) {
     if (await timingSafeEqual(token, expected[i])) { matched = i; break; }
   }
+  // v1.82 — PC portable : son propre code, accepté là où WORKER_SECRET l'est, sauf les routes qui RENDENT une clé.
+  // En cas de vol : supprimer PORTABLE_SECRET (Cloudflare) ; le bureau et les applis continuent. /admin et /proxy le refusent.
+  if (matched < 0 && secretName === 'WORKER_SECRET' && env && env.PORTABLE_SECRET
+      && !ROUTES_QUI_RENDENT_UNE_CLE.has(new URL(request.url).pathname.replace(/\/+$/, ''))
+      && await timingSafeEqual(token, env.PORTABLE_SECRET)) return null;
   if (matched < 0) return jsonResponse({ error: 'unauthorized' }, 401);
 
   if (matched > 0) await noteLegacySecretUse(env);
