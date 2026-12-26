@@ -234,7 +234,7 @@ def run(browser, w, h, k, shots):
     for s in (*expected.get(k,('Transcription opérationnelle','Surveiller · parcours d’activation','1 échec')),
               'au total · bulle · 30 j UTC','indisponible · 28 j clos' if k=='c' else '54 / 122 · 44,26 % · 28 j clos'):
         assert s in loc('#verdict').inner_text(),loc('#verdict').inner_text()
-    assert 'v2-1.10.1' in loc('#date').inner_text()
+    assert 'v2-1.10.2' in loc('#date').inner_text()
     assert 'accès privé' in loc('#reads').text_content()
     assert not loc('dialog a[href="monitoring-v2.html#dk"]').count()   # v2-1.7.2 : bascule, plus d'accès à l'ancien écran
     assert not loc('#scenario').count()
@@ -334,6 +334,11 @@ def run(browser, w, h, k, shots):
         assert 'Samsung' in loc('#axis').inner_text()
         geometry()
         assert len(set(requests))==43,len(set(requests))
+        # v2-1.10.2 : rien d'illisible à l'écran (dates perdues, codes bruts), et l'étape trompeuse retirée
+        x = js("document.querySelector('#rest').textContent")
+        for interdit in ['lecture le Date inconnue', 'Lecture le Date inconnue', 'degradee', '(not set)', 'Vraie dictée', '1 utilisateurs']:
+            assert interdit not in x, interdit
+        assert 'Renouvelé' in x and 'Résilié' in x
         # v2-1.10.0 : choix reçus par la passerelle ; lu à l'ouverture seulement, modèle échappé (contrat cassé : test_demandes_v2.py)
         js("document.querySelector('#demandes').open=true")
         p.wait_for_function("document.querySelector('#demandes').textContent.includes('YouTube')")

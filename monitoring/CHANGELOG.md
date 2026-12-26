@@ -6,6 +6,12 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2-1.10.2 (v2.html) — 26/12/2026 · DictoKey, contrôle complet de l'écran
+- Demande de Quang (26/12 21:37) : vérifier que tout ce qui touche à DictoKey fonctionne. 15 lectures sur 15 en 200, 0 erreur JavaScript, 0 débordement (1280 et 476 px).
+- Corrigé : « lecture le Date inconnue » (rapport Play, recettes) ; codes bruts des abonnements Google remplacés par des mots ; dates et « (not set) » illisibles ; « collecte degradee ».
+- Retiré : l'étape « Vraie dictée » de l'essai (5 / 59), déjà jugée trompeuse par l'audit du 18/12 : la répétition de l'accueil envoie `first_dictation` avant la fin de l'accueil. Le chiffre juste est « 1ʳᵉ dictée après lancement ».
+- Ajouté : retard du compteur du coupe-circuit, quand il dépasse 1 minute.
+
 ## v2-1.10.1 (v2.html) + v2.79.1 (monitoring-v2.html) — 26/12/2026 · SubWhisper Pro : essais gratuits et packs
 - Contrôle demandé par Quang (26/12 21:18). Depuis le 18/12, l'essai sans carte (plan `try`) et le pack 30 jours (`lsStatus: pack`) étaient mal lus : l'accueil affichait « 6 clients en cours · 0 essai » pour 0 payant et 4 essais, l'écran Pro réclamait une vérification Polar pour des clés sans abonnement, l'ancien écran nommait les essais « Pro » et signalait un compte de test « à risque ».
 - `swpType()` : 1 seul classement (abonné, pack, essai, clé sans abonnement, expirée, révoquée, test). Accueil : payants, essais en cours, transcriptions du mois hors tests. Clés expirées jamais révoquées : aux archives. Comptes de test du propriétaire exclus.

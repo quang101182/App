@@ -440,7 +440,7 @@ a.link{display:inline-flex;align-items:center}
 <a href="#st">Coût du mois<b class="num"></b><small></small></a>
 </div>
 <footer aria-label="Archives"><a href="#sv">StoryVoice en repos</a>·<a href="#factory">Factory arrêtée</a>·<a href="#studio">Studio figé</a></footer>
-<p class="note version">v2-1.10.1</p>
+<p class="note version">v2-1.10.2</p>
 </main>
 <main id="st" hidden>
 <header class="row"><div><h1>Santé</h1><p class="note" id="lecture"></p></div><button id="relire">Actualiser</button></header>
@@ -819,7 +819,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.10.1'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.10.2'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1480,7 +1480,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.10.1'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.10.2'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1622,7 +1622,8 @@ const root=$('#dk')
 const all=s=>[...root.querySelectorAll(s)]
 const esc=safeText, na='Indisponible', day=86400000
 const num=n=>entier(n)?n:na
-const date=t=>Number.isFinite(Date.parse(t))?dateFr(paris(t))+' · '+heure(t):'Date inconnue'
+// v2-1.10.2 : `stamp` rend un nombre, que Date.parse ne sait pas lire (« lecture le Date inconnue »).
+const date=t=>Number.isFinite(typeof t==='number'?t:Date.parse(t))?dateFr(paris(t))+' · '+heure(t):'Date inconnue'
 const today=()=>utc(Date.now())
 const days=n=>dateFr(moins(today(),n))
 const ageMinutes=t=>Date.parse(t)<=Date.now()?Math.floor((Date.now()-Date.parse(t))/60000):null
@@ -1808,7 +1809,8 @@ function health(){
 function diagnostic(){
   const {mobile,covered,g,unknown}=health()
   return '<h3>Santé · transcription mobile</h3><p>Coupe-circuit mobile et PC · '+
-    (g&&'coupe' in g?(g.coupe?'actif':'inactif'):'inconnu')+' · jour UTC · collecte '+esc(g?.qualite_collecte??'inconnue')+
+    (g&&'coupe' in g?(g.coupe?'actif':'inactif'):'inconnu')+' · jour UTC · collecte '+({observee:'complète',degradee:'incomplète'}[g?.qualite_collecte]??'inconnue')+
+    (g?.ecart_s>=60&&g.cumul_s>0?' · compteur du coupe-circuit en retard de '+pct(g.ecart_s,g.cumul_s):'')+
     (g?.coupure_id?' · '+esc(g.coupure_id):'')+'</p>'+
     (covered?'Couverture mobile depuis minuit Paris.':'Couverture incomplète.')+(unknown?' Plateforme inconnue exclue.':'')+
     (mobile.map(x=>{
@@ -1829,7 +1831,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.10.1'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.10.2'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2074,7 +2076,8 @@ function activation(){
     '<label>Parcours et canaux uniquement<select id="period"><option value="7">7 j</option><option value="14">14 j</option><option value="28" selected>28 j</option></select></label>'+
     '<div id="funnel">'+funnel(28)+'</div><small>Parcours fermé. Seuil de surveillance à 40 % sur 28 j. Les installations jamais ouvertes sont exclues.</small>'+
     fold('Nouvel accueil et tutoriel','<p>'+closed(28)+' · '+(path(get('fun'))?.[0]??na)+' premiers lancements toutes versions</p>'+
-    grid(steps('Essai',['Lancé','Réussi','Accueil terminé','Vraie dictée'],values('essai')),steps('Bulle',permissions,values('bulle')),steps('Clavier',permissions,values('clavier')))+
+    grid(steps('Essai',['Lancé','Réussi','Accueil terminé'],values('essai')?.slice(0,3)),steps('Bulle',permissions,values('bulle')),steps('Clavier',permissions,values('clavier')))+
+    '<small>Une dictée faite pendant la répétition de l’accueil compte déjà comme 1ʳᵉ dictée : le vrai chiffre est « Utilisateurs · total GA4 », plus haut.</small>'+
     '<label>Tutoriel bulle · axe<select id="axisChoice"><option>Version</option><option>Marque</option></select></label><div id="axis">'+tutorial('Version')+'</div>'+
     box('Événements d’essai reçus',reportRows(ga(28,'essais_rates_raisons'),r=>'Ratés · '+r.cause+' · '+r.pays)+
       reportRows(liste(causes)?causes.filter(r=>['onb_try_skipped','onb_try_left'].includes(r.evenement)):null,r=>(r.evenement==='onb_try_left'?'Quittés':'Passés')+' · '+r.cause)))
@@ -2153,7 +2156,7 @@ function questions(){
     report('Limite','Trop cher|Limite suffisante|Premium peu clair|Pas assez essayé|Hors liste','limite',['too_expensive','enough','unclear_value','not_tried_enough']))+
     '<p>7 et 28 j clos. Parts par motif sur la période disponible la plus longue. La notification puis la carte peuvent produire plusieurs réponses par présentation.</p>'+
     '<small>Versions mélangées possibles. Depuis la 2.80 le 01/12, départ demandé le jour même au lieu du lendemain et limite étendue au clavier et à la bulle.</small>'+
-    fold('Groupes reçus · 28 j GA4',liste(detail)?reportRows(detail,r=>[r.date,r.pays,r.modele,'Android '+r.android,r.version,r.question,r.reponse||'Question montrée'].join(' · ')):'Complément indisponible')
+    fold('Groupes reçus · 28 j GA4',liste(detail)?reportRows(detail,r=>[/^\d{8}$/.test(r.date)?r.date.slice(6)+'/'+r.date.slice(4,6):r.date,r.pays,r.modele,'Android '+r.android,r.version,r.question,!r.reponse||r.reponse==='(not set)'?'question montrée':r.reponse].join(' · ')):'Complément indisponible')
 }
 // v2-1.10.0 (26/12/2026) : demandes de note et questions, choix accusés par la passerelle DictoKey (app 2.84.1 et après, /admin/demandes).
 // Firebase ne voit ni « Plus tard », ni les fermetures sans choix, et peut perdre un envoi : ici, 1 ligne = 1 accusé.
@@ -2183,14 +2186,16 @@ function choix(v){
     fold('Derniers événements',v.evenements.slice(0,60).map(e=>line([dateFr(e.jour),esc(e.modele),esc(e.version)].join(' · '),
       [nom[e.demande]??esc(e.demande),quoi[e.evenement]??esc(e.evenement),e.valeur?esc(mots[e.valeur]??e.valeur):'',esc(surfaces[e.surface]??e.surface)].filter(Boolean).join(' · '))).join('')||'Aucun')
 }
+// Codes officiels des notifications d’abonnement Google Play (developer.android.com/google/play/billing/rtdn-reference).
+const evenementPlay={1:'Récupéré',2:'Renouvelé',3:'Résilié',4:'Nouvel abonnement',5:'Suspendu, paiement en échec',6:'Délai de grâce',7:'Réactivé',12:'Révoqué',13:'Expiré'}
 function journal(v){
   if(v.configured===false)return 'Notifications non configurées'
   const entries=v.daily.flatMap(j=>j.events)
   return '<p>Du '+days(13)+' au '+days(0)+' UTC · '+entries.length+' entrées. Le silence ne prouve aucune absence de mouvement.</p>'+
-    entries.map(e=>line(date(e.ts)+' Paris',esc(e.notificationType??na)+' · '+esc(e.action??e.reason??na))).join('')
+    entries.map(e=>line(date(e.ts)+' Paris',(evenementPlay[e.notificationType]??'Type '+esc(e.notificationType??na))+' · '+(e.action==='unlinked'?(e.notificationType==4?'appareil pas encore connu à cet instant, l’appli le rattache ensuite':'appareil non rattaché'):e.action==='no-op'?'droit inchangé':e.action||e.reason?esc(e.action??e.reason):e.to?esc(e.from??'?')+' → '+esc(e.to):'détail non reçu'))).join('')
 }
 function receipts(v){
-  return (v.ecritures.filter(e=>/google/i.test(e.source)).map(e=>line(esc(e.date??na)+' · '+(e.estime===true?'estimé':e.estime===false?'confirmé':'statut inconnu'),
+  return (v.ecritures.filter(e=>/google/i.test(e.source)).map(e=>line((dateJour(e.date)?dateFr(e.date)+'/'+e.date.slice(0,4):esc(e.date??na))+' · '+(e.estime===true?'estimé':e.estime===false?'confirmé':'statut inconnu'),
     Number.isFinite(e.montant)&&(e.devise??e.currency??'EUR')==='EUR'?e.montant.toLocaleString('fr-FR',{style:'currency',currency:'EUR'}):na)).join('')||'Aucune ligne reçue')+
     '<small>Lecture le '+date(stamp('receipts'))+' Paris. Actualité non établie.</small>'
 }
@@ -2207,7 +2212,7 @@ function subscriptions(){
   const suspects=b?.refus.filter(r=>r.bienvenue&&Number(r.limite)<100)
   const mode=new Map([['on','Active'],['off','Éteinte'],['test','Test'],['ombre','Ombre']]).get(b?.config.mode)??'Inconnue'
   const events=ga(7,'events')
-  const event=(key,label)=>line(label,entier(events?.[key]?.users)?events[key].users+' utilisateurs · '+num(events[key].count)+' événements':na)
+  const event=(key,label)=>line(label,entier(events?.[key]?.users)?events[key].users+(events[key].users>1?' utilisateurs · ':' utilisateur · ')+num(events[key].count)+(events[key].count>1?' événements':' événement'):na)
   return box('Google · mois en cours',monthly)+fold('Journal RTDN · 14 j UTC','<div></div>','rtdn')+
     fold('Recettes Google','<div></div>','receipts')+
     fold('Droits et semaine de bienvenue',line('Pro offerts · vus sur 168 h',get('dev')?ratio(pro.filter(d=>d.age!=null&&d.age<10080).length,pro.length):na)+
@@ -2453,7 +2458,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.10.1'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.10.2'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2743,7 +2748,7 @@ function comptesLiens(src){
 
 async function ouvrirLiens(){
  const main=$('#liens')
- main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.10.1</small></header><div role="status">Lecture de la liste…</div>'
+ main.innerHTML='<header class="row"><h1>Mes apps et liens</h1><small>v2-1.10.2</small></header><div role="status">Lecture de la liste…</div>'
  const vue=main.lastElementChild
  try{
    const r=await fetch('data/liens.json',{cache:'no-store'})
@@ -2858,7 +2863,7 @@ function renderEtsyShop(resume) {
     `<p class="${new Date(x.date+'T23:59:00') < Date.now() ? 'note' : ''}"><b>${jm(x.date)}</b> · ${safeText(x.quoi ?? '')}</p>`).join('') : '';
   const liens = Array.isArray(e.liens) ? e.liens.filter(l => /^https?:\/\//i.test(l?.url)).map(l =>
     `<a href="${safeText(l.url)}" target="_blank" rel="noopener noreferrer">${safeText(l.nom || l.url)} ↗</a>`).join('') : '';
-  return `<header class="row"><h1>Boutique Etsy</h1><small>v2-1.10.1</small></header>
+  return `<header class="row"><h1>Boutique Etsy</h1><small>v2-1.10.2</small></header>
     <p>${safeText(e.boutique)}${e.ouverte ? ' · ouverte le '+jm(e.ouverte) : ''}</p>
     <p class="note">${date} ${stale}${vieux ? ' · Actualiser les statistiques et la publicité Etsy dans le relais.' : ''}</p>`
     + liens + bilanHtml + kpis + sources + pubLine + (points ? '<h2>Échéances</h2>'+points : '')
