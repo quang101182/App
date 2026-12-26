@@ -81,6 +81,12 @@ def jeu(k):
     for name in ['visit','click']:
         d[name+'?page=dk'] = d.pop(name)
     d['bienvenue?days=14'] = d.pop('bienvenue')
+    # v2-1.10.0 : même forme que bilanDemandes (dictokey/gateway/src/ask_events.js)
+    vide = lambda: dict(personnes_sollicitees=0, personnes_avec_choix=0, evenements={}, reponses={}, choix_par_surface={})
+    d['demandes?days=30'] = dict(depuis=jour(29), total=11, demandes=dict(leave=vide(), limit=vide(),
+        rate=dict(personnes_sollicitees=4, personnes_avec_choix=3, evenements=dict(shown=4,answer=1,later=1,never=1), reponses=dict(oui=1), choix_par_surface=dict(bubble=2,keyboard=1)),
+        source=dict(personnes_sollicitees=2, personnes_avec_choix=1, evenements=dict(shown=2,closed=1,answer=1), reponses=dict(youtube=1), choix_par_surface=dict(panel=1))),
+        evenements=[dict(appareil='a:1', demande='source', evenement='answer', valeur='youtube', surface='panel', n=1, jour=jour(0), version='2.84.2', modele='<b>Fold</b>', android='17')])
     d['rtdn-log?days=14'] = dict(ok=True, configured=True, days=14,total_events=2,daily=[
         dict(date=jour(i), count=1, events=[dict(ts=iso(m),notificationType=t, action=a)])
         for i,m,t,a in [(0,115,2,'prolongé'),(2,3400,3,'demande utilisateur')]])
@@ -228,11 +234,11 @@ def run(browser, w, h, k, shots):
     for s in (*expected.get(k,('Transcription opérationnelle','Surveiller · parcours d’activation','1 échec')),
               'au total · bulle · 30 j UTC','indisponible · 28 j clos' if k=='c' else '54 / 122 · 44,26 % · 28 j clos'):
         assert s in loc('#verdict').inner_text(),loc('#verdict').inner_text()
-    assert 'v2-1.9.0' in loc('#date').inner_text()
+    assert 'v2-1.10.0' in loc('#date').inner_text()
     assert 'accès privé' in loc('#reads').text_content()
     assert not loc('dialog a[href="monitoring-v2.html#dk"]').count()   # v2-1.7.2 : bascule, plus d'accès à l'ancien écran
     assert not loc('#scenario').count()
-    assert loc('#rest > details > summary').all_text_contents()==['Activation et usage','Abonnements et départs','Canaux et Play']
+    assert loc('#rest > details > summary').all_text_contents()==['Activation et usage','Notes et questions · choix reçus','Abonnements et départs','Canaux et Play']
     if k=='e':
         loc('#q').fill('introuvable')
         assert 'Aucun résultat' in loc('#list').inner_text()
@@ -327,10 +333,17 @@ def run(browser, w, h, k, shots):
         p.wait_for_function("document.querySelector('#receipts').textContent.includes('4,99') && document.querySelector('#rtdn').textContent.includes('prolongé')")
         assert 'Samsung' in loc('#axis').inner_text()
         geometry()
-        assert len(set(requests))==42,len(set(requests))
-        print(w,'mutation 1 → 7, fiche 6, Intervenir, GA4 partielle, 42 routes avec paramètres')
+        assert len(set(requests))==43,len(set(requests))
+        # v2-1.10.0 : choix reçus par la passerelle ; lu à l'ouverture seulement, modèle échappé (contrat cassé : test_demandes_v2.py)
+        js("document.querySelector('#demandes').open=true")
+        p.wait_for_function("document.querySelector('#demandes').textContent.includes('YouTube')")
+        x = js("document.querySelector('#demandes').innerText.replace(/\\s+/g,' ')")
+        for attendu in ['Personnes ayant choisi 3 / 4 · 75 %', '« Noter » touché 1', 'Fermée sans choix 1', 'YouTube 1 · 100 %', 'Pop-up de la bulle 2', 'Personne n’a encore été sollicité.']:
+            assert attendu in x, (attendu, x)
+        assert js("document.querySelector('#demandes').scrollWidth<=document.querySelector('#demandes').clientWidth+1") and not js("!!document.querySelector('#demandes b')")
+        print(w,'mutation 1 → 7, fiche 6, Intervenir, GA4 partielle, 43 routes avec paramètres')
         assert '83 dictées' in loc('#activity').text_content()
-        assert len(requests)==14*9+28,Counter(requests)
+        assert len(requests)==14*9+29,Counter(requests)
         loc('#pages button').first.click()
         loc('#sort').select_option(index=2)
         assert loc('.device').first.get_attribute('id')=='dev0'

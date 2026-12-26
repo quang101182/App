@@ -6,6 +6,11 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2-1.10.0 (v2.html) — 26/12/2026 · DictoKey, notes et questions
+- Demande de Quang (26/12 19:51) : le tableau est-il prêt pour la 2.84 ? Non : il ne lisait que Firebase, qui ne montre ni « Plus tard », ni les fermetures sans choix.
+- Écran DictoKey, bloc « Notes et questions · choix reçus » : pour la note, le départ, la provenance et la limite, personnes sollicitées, personnes ayant choisi, réponses, plus tard, ne plus demander, fermée sans choix, et où le choix est fait. Source : passerelle DictoKey 1.27.0, `GET /admin/demandes?days=30`, lue à l'ouverture du bloc. App 2.84.1 et après.
+- Bancs : `test_dk_v2.py` (43 routes), `test_demandes_v2.py` (contrat cassé ⇒ « Indisponible » ; `--reel` = vraies données).
+
 ## v2-1.9.0 (v2.html) — 21/12/2026 · Vertical Launcher
 - Demande de Quang (21/12 16:15-16:17) : ajouter Vertical App Launcher Widget (Play Store) au tableau de bord, accueil compris, « de façon propre ». L'appli n'a AUCUN accès Internet : sa seule source est Google Play.
 - Source : passerelle DictoKey 1.25.0, `GET /admin/play-app-stats?app=vl` (rapports Google du même compte développeur + vitals de l'interface Reporting). `?app=dk` = témoin, recoupé avec `/admin/playstore-stats` (91 installations 28 j, 216 actifs).
