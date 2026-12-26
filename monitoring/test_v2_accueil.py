@@ -57,7 +57,8 @@ def jeu(cas):
     if cas in ("quota", "panne"):
         mon["errors"]["recent"] = [dict(endpoint="transcribe", ts=jour(0)+"T11:58:00Z",
                                        status=429, code="daily_limit", provider=cas == "panne")]
-    d["overview"].update(customers_list=[dict(plan=p, revoked=False) for p in ("pro", "trial")])
+    d["overview"].update(customers_list=[dict(plan=p, revoked=False, lsStatus=s, lsStatusAssumed=False, usageMonth=dict(transcriptions=1))
+                                         for p, s in (("pro", "active"), ("try", "on_trial"))])
     d["licences"]["licences"] = [dict(payant=True)]
     # v2-1.9.0 : Vertical Launcher (rapports Google Play lus par la passerelle DictoKey) ; « en attente » = aucun rapport encore publié.
     d["play-app-stats"] = dict(ok=True, app="vl", etat="en_attente", installations=None, fiche=None, notes=None, pays_actifs=None,
@@ -150,7 +151,7 @@ async def exercice(browser, cas, width, html=HTML, mutation=False):
                 assert "non suivi ici" in await texte(sel)
         else:
             assert await page.locator("#pc b").all_inner_texts() == ["3", "1"]
-            assert await page.locator("#swp b").all_inner_texts() == ["2", "1", "2"]
+            assert await page.locator("#swp b").all_inner_texts() == ["1", "1", "2"]
             assert "ce mois" in await texte("#swp") and "30 j" in await texte("#pc")
         total = {0: 12, 1: 21, 4: 28}[len(tokens)]   # v2-1.9.0 : +1 lecture avec le jeton DictoKey (Vertical Launcher)
         assert len(appels) == len(set(appels)) == total, appels

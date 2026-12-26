@@ -814,7 +814,7 @@
   <script>
     'use strict';
 
-    const VERSION = 'v2.79.0-reprise-sure';
+    const VERSION = 'v2.79.1-essais-packs';
     const PRODUCT_COLORS = { dk: 'var(--dk)', swp: 'var(--swp)', sv: 'var(--sv)' };
     const APPS = [
       { key: 'liens', name: 'Mes apps & liens', icon: '🔗', family: 'home', auth: 'none', endpoints: {}, subtitle: 'Tout ce qui s’ouvre ou se télécharge : apps, installeurs, sites, chaînes YouTube.', sections: [] },
@@ -1660,7 +1660,14 @@
     const SWP_PRICE_EUR = 9;                 // prix abonnement mensuel — MRR = payants × 9 (aucun montant LS réel n'est lu)
     const SV_PACKS = [{ c: 3000000, e: 64.90 }, { c: 1000000, e: 24.90 }, { c: 300000, e: 7.90 }];
     const SV_CPH = 180000;                   // crédits ≈ 1 h de narration
-    function swpIsTest(email) { return /@(test|example)\./i.test(String(email || '')); }
+    function swpIsTest(email) { return /@(test|example)\.|^quang101182[+@]/i.test(String(email || '')); }
+    // v2.79.1 : essai sans carte (plan « try ») = essai ; clé dont la date est passée = finie ; pack 30 jours = payant sans abonnement.
+    function swpNormal(c) {
+      const passe = v => Number.isFinite(Date.parse(v)) && Date.parse(v) < Date.now();
+      const abonne = c.plan === 'pro' && c.lsStatus === 'active';
+      return Object.assign({}, c, { plan: c.plan === 'try' ? 'trial' : c.plan,
+        revoked: c.revoked || passe(c.endsAt) || (!abonne && passe(c.expiresAt)) });
+    }
     function svIsInternal(email) { const e = String(email || '').toLowerCase(); return !e || e.endsWith('@local') || e === 'quangapps.dev@gmail.com' || swpIsTest(e); }
     function swpDaysSince(iso) { if (!iso) return null; const d = new Date(iso); if (isNaN(d.getTime())) return null; return Math.floor((Date.now() - d.getTime()) / 86400000); }
     function swpShortDate(iso) { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d.getTime())) return '—'; return d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }); }
@@ -1689,6 +1696,7 @@
       const days = swpDaysSince(cu.lastUsed);
       if (cu.plan === 'pro') {
         if (cu.lsStatus === 'past_due' || cu.lsStatus === 'unpaid') return { rank: 1, cls: 'warn', label: `Paiement échoué (${cu.lsStatus})` };
+        if (cu.lsStatus === 'pack') return { rank: 3, cls: 'ok', label: 'Pack 30 jours' };
         if (cu.lsStatus === 'not_found') return { rank: 5, cls: 'rev', label: 'Clé orpheline (pas un abonnement)' };
         if (cu.lsStatus && cu.lsStatus !== 'active' && cu.lsStatus !== 'on_trial') return { rank: 1, cls: 'warn', label: `Sub ${cu.lsStatus}` };
         if (days === null) return { rank: 0, cls: 'risk', label: 'Payé · jamais utilisé' };
@@ -2443,7 +2451,7 @@
       const limTrial = lim.trial || { transcriptions: '?', translations: '?' };
       const limPro = lim.pro || { transcriptions: '?', translations: '?' };
       // Cohortes — base de TOUS les chiffres. Les KPI excluent les test/démo ; le TABLEAU les inclut (2 populations).
-      const swpList = (data.customers_list || []).map(cu => Object.assign({}, cu, { _h: swpHealth(cu) }));
+      const swpList = (data.customers_list || []).map(cu => swpNormal(cu)).map(cu => Object.assign({}, cu, { _h: swpHealth(cu) }));
       swpList.sort((a, b) => (a._h.rank - b._h.rank) || String(b.created || '').localeCompare(String(a.created || '')));
       const real = swpList.filter(c => !swpIsTest(c.email));
       const proNonRevoked = real.filter(c => c.plan === 'pro' && !c.revoked);
@@ -2512,6 +2520,7 @@
         if (c.lsStatus === 'past_due' || c.lsStatus === 'unpaid') return { badge: 'risk', label: 'Paiement échoué', color: 'var(--crit)', ech: 'échéance', date: c.renewsAt };
         if (c.cancelAtPeriodEnd) return { badge: 'cancel', label: 'Résilié', color: 'var(--warn)', ech: 'accès jusqu’au', date: finAcces(c) };
         if (c.plan === 'trial') return { badge: 'trial', label: 'Essai', color: 'rgba(245,181,46,.55)', ech: 'fin d’essai', date: c.expiresAt || c.renewsAt };
+        if (c.lsStatus === 'pack') return { badge: 'pro', label: 'Pack 30 jours', color: 'var(--good)', ech: 'fin du pack', date: c.expiresAt };
         if (c.lsStatus === 'not_found') return { badge: 'orphan', label: 'Clé sans abonnement', color: 'var(--ink-faint)', ech: 'abonnement Polar', date: null };
         if (c.lsStatusAssumed) return { badge: 'pro', label: 'Pro · non confirmé', color: 'var(--warn)', ech: 'renouvelle le', date: c.renewsAt };
         if (c._h.rank === 1) return { badge: 'risk', label: c._h.label, color: 'var(--crit)', ech: 'renouvelle le', date: c.renewsAt };

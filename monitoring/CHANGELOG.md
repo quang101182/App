@@ -6,6 +6,11 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
+## v2-1.10.1 (v2.html) + v2.79.1 (monitoring-v2.html) — 26/12/2026 · SubWhisper Pro : essais gratuits et packs
+- Contrôle demandé par Quang (26/12 21:18). Depuis le 18/12, l'essai sans carte (plan `try`) et le pack 30 jours (`lsStatus: pack`) étaient mal lus : l'accueil affichait « 6 clients en cours · 0 essai » pour 0 payant et 4 essais, l'écran Pro réclamait une vérification Polar pour des clés sans abonnement, l'ancien écran nommait les essais « Pro » et signalait un compte de test « à risque ».
+- `swpType()` : 1 seul classement (abonné, pack, essai, clé sans abonnement, expirée, révoquée, test). Accueil : payants, essais en cours, transcriptions du mois hors tests. Clés expirées jamais révoquées : aux archives. Comptes de test du propriétaire exclus.
+- Banc `test_swp_offres.py` (3 écrans, 3 sabotages rouges).
+
 ## v2-1.10.0 (v2.html) — 26/12/2026 · DictoKey, notes et questions
 - Demande de Quang (26/12 19:51) : le tableau est-il prêt pour la 2.84 ? Non : il ne lisait que Firebase, qui ne montre ni « Plus tard », ni les fermetures sans choix.
 - Écran DictoKey, bloc « Notes et questions · choix reçus » : pour la note, le départ, la provenance et la limite, personnes sollicitées, personnes ayant choisi, réponses, plus tard, ne plus demander, fermée sans choix, et où le choix est fait. Source : passerelle DictoKey 1.27.0, `GET /admin/demandes?days=30`, lue à l'ouverture du bloc. App 2.84.1 et après.

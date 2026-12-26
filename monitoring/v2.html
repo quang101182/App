@@ -530,7 +530,18 @@ const coutValide = v => dateJour(v.aujourdhui) && objet(v.apps) && Object.values
   objet(a?.jours) && Object.entries(a.jours).every(([j, moteurs]) => dateJour(j) && objet(moteurs)
     && Object.values(moteurs).every(m => nombres(m, 'u', 'n', 's') && (m.nm == null || nombres(m,'nm')))));
 function safeText(value) { return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]); }
-function swpIsTest(email) { return /@(test|example)\./i.test(String(email || '')); }
+function swpIsTest(email) { return /@(test|example)\.|^quang101182[+@]/i.test(String(email || '')); }
+// v2-1.10.1 : depuis le 18/12/2026, l'essai sans carte (plan « try ») et le pack 30 jours (lsStatus « pack ») n'ont AUCUN abonnement Polar.
+function swpType(c, now = Date.now()) {
+  const passe = v => Number.isFinite(Date.parse(v)) && Date.parse(v) < now;
+  if (swpIsTest(c.email)) return 'test';
+  if (c.revoked) return 'revoquee';
+  if (passe(c.endsAt)) return 'finie';
+  if (c.plan === 'pro' && c.lsStatus === 'active') return c.lsStatusAssumed === false ? 'abonne' : 'autre';
+  if (passe(c.expiresAt)) return 'finie';
+  if (c.plan === 'try' || c.plan === 'trial') return 'essai';
+  return c.lsStatus === 'pack' ? 'pack' : c.lsStatus === 'not_found' ? 'orpheline' : 'autre';
+}
 function dkSteps(f) {
   const groups = new Map();
   for (const r of f?.rows || []) {
@@ -742,9 +753,10 @@ function produits(data,tokens,jour,now){
   }
   metrics('#pc',tokens.dkpc,[[data.usage?.total.appareilsUniques,'actifs sur 30 j'],
     [data.licences?.licences.filter(l=>l.payant).length,'payants']])
-  const clients=data.swp?.customers_list.filter(c=>!swpIsTest(c.email)&&!c.revoked)
-  metrics('#swp',tokens.swp,[[clients?.length,'clients en cours'],[clients?.filter(c=>c.plan==='trial').length,'essais en cours'],
-    [data.swp?.usage_this_month.transcriptions,'transcriptions ce mois']])
+  const clients=data.swp?.customers_list,types=clients?.map(c=>swpType(c,now))
+  const reels=clients?.filter(c=>!swpIsTest(c.email))
+  metrics('#swp',tokens.swp,[[types?.filter(t=>t==='abonne'||t==='pack').length,'payants'],[types?.filter(t=>t==='essai').length,'essais en cours'],
+    [reels?.every(c=>entier(c.usageMonth?.transcriptions))?reels.reduce((n,c)=>n+c.usageMonth.transcriptions,0):null,'transcriptions ce mois']])
   // v2-1.9.0 : Vertical Launcher. « En attente » tant que Google n'a publié aucun rapport (ce n'est pas une panne).
   const V=data.vlplay
   if(V?.etat==='en_attente')$('#vl .metrics').innerHTML='<p class="note">En attente des premiers rapports Google Play · seule source de l’appli (aucun accès Internet)</p>'
@@ -807,7 +819,7 @@ const jeton=key=>localStorage.getItem('monitoring_'+(key==='dk'?'admin':key)+'_t
 async function actualiser(){
   const now=Date.now()
   $('#refresh').disabled=true
-  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.10.0'
+  $('#stamp').textContent=dateFr(paris(now))+' · '+heure(now)+' Paris · v2-1.10.1'
   $('#day').textContent=dateFr(paris(now))
   const tokens={}
   for(const key of Object.keys(bases)){
@@ -1468,7 +1480,7 @@ function render(){
   const focus=document.activeElement
   const parent=view.contains(focus)&&focus.closest('[id]')
   const index=parent?[...parent.querySelectorAll('button,summary')].indexOf(focus):-1
-  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.10.0'
+  $('#lecture').textContent=paris(Date.now(),{dateStyle:'short'})+' · '+heure(Date.now())+' Paris · v2-1.10.1'
 
   const valides=lectures.filter(r=>r.data?.ok && !r.erreur)
   const dk=lectures.slice(0,2).map(r=>verdict(r)==='inconnu'?undefined:r.data.engine)
@@ -1817,7 +1829,7 @@ function header(){
     !ins?link('Données insuffisantes · vérifier les insertions',"go('sources')"):link('Surveiller · '+(ok/base<.4?'activation sous 40 %':'parcours d’activation'),"go('usage')")
   const end=k=>stamp(k)?heure(stamp(k)):'—'
   const value=(id,n)=>'<strong id="'+id+'" class="'+(n==null?'missing':'')+'">'+(n??na)+'</strong>'
-  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.10.0'
+  $('#date').textContent=days(0)+'/'+today().slice(0,4)+' · '+heure(Date.now())+' Paris · v2-1.10.1'
   $('#hero').innerHTML='<div class="duo"><div>'+value('active',active())+
     '<span>Utilisateurs actifs</span><small>Mobile · passerelle · jour UTC<br>'+heure(today())+' Paris → '+end('mon')+'</small></div><div>'+
     value('success',covered?sum(engines.map(x=>x.aujourdhui.succes)):null)+
@@ -2441,7 +2453,7 @@ function render(){
   issues.sort((a,b)=>b[0]-a[0])
   const [level,title,next,cause]=issues[0]||[0,screen.normal,screen.action,screen.cause]
   const {heading,value,caption,extra,blocks,open}=screen
-  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.10.0'
+  $('#date').textContent=date(new Date())+' · '+heure(Date.now())+' Paris · v2-1.10.1'
   $('#hero').innerHTML=`<div class="measure"><small>${heading}</small>
     <div id="number" class="${entier(value)||value===count&&launched?'':'absent'}">${value}</div><span>${caption}</span></div>
     <div id="verdict" class="${level===3?'alert':''}" data-cause="${cause}">
@@ -2493,33 +2505,36 @@ function pc(count,note){
 function pro(issues,note){
   const S=data('swp')
   const keys=S?.customers_list.map(c=>({
-    contact:esc(c.email),test:swpIsTest(c.email),revoked:c.revoked,
+    contact:esc(c.email),test:swpIsTest(c.email),revoked:c.revoked,type:swpType(c),polar:c.plan!=='try'&&c.lsStatus!=='pack',
     created:date(c.created,true),last:stamp(c.lastUsed),
     checked:c.lsStatusCheckedAt===null?'Jamais':stamp(c.lsStatusCheckedAt),
-    pending:!Number.isFinite(Date.parse(c.lsStatusCheckedAt))||
-      (c.plan==='pro'&&(!c.lsStatus||c.lsStatus==='active'&&c.lsStatusAssumed!==false)),
-    paid:c.plan==='pro'&&c.lsStatus==='active'&&c.lsStatusAssumed===false,
+    pending:c.plan!=='try'&&c.lsStatus!=='pack'&&(!Number.isFinite(Date.parse(c.lsStatusCheckedAt))||
+      (c.plan==='pro'&&(!c.lsStatus||c.lsStatus==='active'&&c.lsStatusAssumed!==false))),
+    paid:['abonne','pack'].includes(swpType(c)),
     end:c.endsAt?'Fin déclarée le '+date(c.endsAt,true):'Expiration · '+date(c.expiresAt,true)
   }))
-  const active=keys?.filter(o=>!o.revoked&&!o.test)
+  const active=keys?.filter(o=>!['test','revoquee','finie'].includes(o.type))
+  const nature={abonne:'Abonné',pack:'Pack 30 jours',essai:'Essai gratuit',orpheline:'Clé sans abonnement',autre:'À vérifier'}
+  const combien=t=>active.filter(o=>o.type===t).length
   const pending=active?.filter(o=>o.pending)
   const confirmed=active?.filter(o=>o.paid&&!o.pending).length
   const share=!S?missing('swp'):pending.length?confirmed+' / '+active.length+' · à confirmer':ratio(confirmed,active.length)
   if(pending?.length)issues.push([1,'Vérification Polar manquante',jump('Suivre la procédure manuelle','manual'),'Polar'])
   const generated=!Number.isFinite(Date.parse(S?.generatedAt))?off:
     paris(S.generatedAt)===paris(Date.now())?heure(S.generatedAt):stamp(S.generatedAt)
-  const fiche=o=>box('Clé créée le '+o.created,line('Dernier usage · Paris',o.last)+
-    line('Vérification Polar · Paris',o.checked)+contact(o))
+  const fiche=o=>box(nature[o.type]+' · '+o.created,line('Dernier usage · Paris',o.last)+
+    (o.polar?line('Vérification Polar · Paris',o.checked):'<p>'+o.end+'</p>')+contact(o))
   const manual=fold('Procédure manuelle Polar','<p>Faire vérifier les statuts par un administrateur avec la commande suivante.</p><code>POST /admin/swp/sync-polar-status</code><p>Relire les clés après synchronisation.</p>','manual')
   const todo=!S?empty('Clés','swp'):pending.length?
     grid(...pending.map(fiche))+manual+fold('Contacts concernés · extrait privé',pending.slice(0,3).map(o=>'<p>'+o.contact+'</p>').join('')):
-    box('Aucune vérification en attente','<p>Toutes les clés du parc ont une date de vérification Polar.</p>')+manual
-  const sales=!S?empty('Parc','swp'):box(share,'<p>part payante du parc actuel, pas un taux de conversion</p><small>Payantes vérifiées / clés actives · hors tests et révocations · '+generated+' Paris</small>'+(pending.length?'<p>Vérification incomplète. La part définitive reste inconnue.</p>':''))+
+    box('Aucune vérification en attente','<p>Tous les abonnements du parc ont une date de vérification Polar. Essais gratuits et packs : sans abonnement à vérifier.</p>')+manual
+  const sales=!S?empty('Parc','swp'):box(share,'<p>part payante du parc actuel, pas un taux de conversion</p><small>Payantes vérifiées / clés actives · hors tests, révocations et clés expirées · '+generated+' Paris</small>'+(pending.length?'<p>Vérification incomplète. La part définitive reste inconnue.</p>':'')+
+    ['abonne','pack','essai','orpheline','autre'].filter(t=>combien(t)||t==='essai').map(t=>line(nature[t],combien(t))).join(''))+
     (active.length?fold('Fiches privées',grid(...active.map(fiche))):'')
   const limits=(label,v)=>box(label+' · par mois UTC',line('Transcriptions',entier(v?.transcriptions)?v.transcriptions:off)+line('Traductions',entier(v?.translations)?v.translations:off))
-  const archives=keys?.filter(o=>o.revoked||o.test)
-  const usage=!S?empty('Limites et archives','swp'):grid(limits('Essai',S.limits_per_plan?.trial),limits('Pro',S.limits_per_plan?.pro))+
-    (archives.length?fold('Archives privées',grid(...archives.map(o=>box(o.test?'Test':'Révoquée',line('Clé créée le',o.created)+'<p>'+o.end+'</p>'+contact(o))))):'')
+  const archives=keys?.filter(o=>['test','revoquee','finie'].includes(o.type))
+  const usage=!S?empty('Limites et archives','swp'):grid(S.limits_per_plan?.try?limits('Essai gratuit 7 jours',S.limits_per_plan.try):'',limits(S.limits_per_plan?.try?'Ancien essai 14 jours':'Essai',S.limits_per_plan?.trial),limits('Pro',S.limits_per_plan?.pro))+
+    (archives.length?fold('Archives privées',grid(...archives.map(o=>box(o.test?'Test':o.revoked?'Révoquée':'Expirée',line('Clé créée le',o.created)+'<p>'+o.end+'</p>'+contact(o))))):'')
   return {heading:'Clés à vérifier · Polar',value:pending?.length??missing('swp'),caption:S?'Généré à '+generated+' · lu à '+time('swp')+' Paris':missing('swp'),
     normal:'La transcription Pro fonctionne.',cause:'Transcription',action:jump('Consulter les droits','sales'),
     note,open:'tasks',extra:'Santé · coûts Pro',
