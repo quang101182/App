@@ -108,7 +108,7 @@ def ecran(b, w, h, preuves):
             assert vv[0] == LEVELS[niveau] and titre in vv[1] and action in vv[2] and vv[3] == nombre, (k, w, vv)
             assert loc('#verdict').get_attribute('data-cause') == cause, (k, loc('#verdict').get_attribute('data-cause'))
         verdict()
-        assert 'v2-1.10.2' in loc('#date').inner_text()
+        assert 'v2-1.10.3' in loc('#date').inner_text()
         assert loc('#suivi .block[open]').evaluate_all('l=>l.map(e=>e.id)') == [ouvert]
         assert loc('#reads .line').count() == 1
         assert 'aucun accès Internet' in loc('#verdict').inner_text()

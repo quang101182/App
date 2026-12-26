@@ -6,7 +6,7 @@ Le worker `se7enai-dash` lit **github.io en direct** : un `git push` suffit à m
 
 ---
 
-## v2-1.10.2 (v2.html) — 26/12/2026 · DictoKey, contrôle complet de l'écran
+## v2-1.10.2 et v2-1.10.3 (v2.html) — 26/12/2026 · DictoKey, contrôle complet de l'écran
 - Demande de Quang (26/12 21:37) : vérifier que tout ce qui touche à DictoKey fonctionne. 15 lectures sur 15 en 200, 0 erreur JavaScript, 0 débordement (1280 et 476 px).
 - Corrigé : « lecture le Date inconnue » (rapport Play, recettes) ; codes bruts des abonnements Google remplacés par des mots ; dates et « (not set) » illisibles ; « collecte degradee ».
 - Retiré : l'étape « Vraie dictée » de l'essai (5 / 59), déjà jugée trompeuse par l'audit du 18/12 : la répétition de l'accueil envoie `first_dictation` avant la fin de l'accueil. Le chiffre juste est « 1ʳᵉ dictée après lancement ».
