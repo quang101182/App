@@ -116,7 +116,7 @@ for (const moteur of ['groq', 'mai2']) {
 amont = succes;
 {
   const b = banc();
-  assert.equal((await (await b.route('/health', 'GET')).json()).version, '1.36.0');
+  assert.equal((await (await b.route('/health', 'GET')).json()).version, '1.37.0');
   for (const app of ['', 'swp']) assert.deepEqual(await (await b.route('/admin/stt-engine?app=' + app, 'GET')).json(), await b.get());
   assert.equal((await b.route('/admin/stt-engine?app=inconnue', 'GET')).status, 400);
   const bascule = async version => {

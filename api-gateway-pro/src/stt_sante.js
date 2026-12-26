@@ -149,7 +149,9 @@ export async function lireSante(kv, garde, ms) {
       }
     }
     sante.groupes = [...groupes.values()];
-    const ecart = garde.compteur_s === null ? null : cumul - garde.compteur_s;
+    // Bruit des décimales retiré ; tolérance FIXE (jamais par audio : elle masquerait un audio perdu).
+    const brut = garde.compteur_s === null ? null : Math.round((cumul - garde.compteur_s) * 1000) / 1000;
+    const ecart = brut !== null && Math.abs(brut) <= 0.01 ? 0 : brut;
     const silence = ecart < 0 && ms - dernier > 7200000;
     if (ecart !== null && !silence && !perte) couverture.etat = 'observee';
     Object.assign(garde, { cumul_s: cumul, ecart_s: ecart, durees_absentes: absentes, durees_nulles: nulles });

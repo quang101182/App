@@ -626,10 +626,10 @@ async function batterie(worker) {
     return { ok: o1.plafond_mensuel === null && o1.packs === 1 && o1.tries === 1 && o1.payers_confirmed === 1
       && o2.plafond_mensuel === 'on' && o2.packs === 1 && o2.payers_confirmed === 1, info: `plafond=${o1.plafond_mensuel} packs=${o1.packs} tries=${o1.tries} payers=${o1.payers_confirmed}` };
   });
-  await cas('/health annonce 1.36.0', async () => {
+  await cas('/health annonce 1.37.0', async () => {
     const env = makeEnv();
     const h = await appeler(worker, env, '/health', { methode: 'GET' });
-    return { ok: h.json?.version === '1.36.0', info: h.json?.version };
+    return { ok: h.json?.version === '1.37.0', info: h.json?.version };
   });
   return r;
 }
@@ -641,7 +641,7 @@ const POPULATIONS = [
   ['pro', 'clé PRO sous plafond mensuel allumé à 80 %', (key) => ({ email: 'pro-plafond@example.com', cfg: ['cfg:plafond_mensuel', 'on'], pm: [key, '43200'] })],
   ['pro', 'clé PRO sous plafond mensuel test:<clé> à 50 %', (key) => ({ email: 'pro-test@example.com', cfg: ['cfg:plafond_mensuel', `test:${key}`], pm: [key, '27000'] })],
   ['pro', 'clé PRO abonnée (active, renouvellement, montant)', () => ({ email: 'pro-abo@example.com', extra: { lsStatus: 'active', subscriptionId: 'sub-1', renewsAt: '2027-01-10T00:00:00Z', amountCents: 900, currency: 'eur' } })],
-  ['trial', 'clé TRIAL (essai ancien) avec fin d essai et usage', () => ({ plan: 'trial', email: 'trial-conf@example.com', extra: { lsStatus: 'on_trial', expiresAt: '2026-12-25T00:00:00Z', monthlyUsage: { [moisCourant()]: { transcriptions: 3, translations: 9 } } } })],
+  ['trial', 'clé TRIAL (essai ancien) avec fin d essai et usage', () => ({ plan: 'trial', email: 'trial-conf@example.com', extra: { lsStatus: 'on_trial', expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(), monthlyUsage: { [moisCourant()]: { transcriptions: 3, translations: 9 } } } })],
   ['trial', 'clé TRIAL sous plafond allumé à 50 %', (key) => ({ plan: 'trial', email: 'trial-plafond@example.com', cfg: ['cfg:plafond_mensuel', 'on'], pm: [key, '3600'] })],
 ];
 
@@ -685,7 +685,7 @@ async function comparaisons(actuel, ancien) {
   const semer = async (env) => {
     await semerCle(env, { email: 'o-pro@example.com', extra: { lsStatus: 'active', subscriptionId: 's1' } });
     await semerCle(env, { email: 'o-essai@example.com', extra: { lsStatus: 'active', lsStatusAssumed: true } });
-    await semerCle(env, { plan: 'trial', email: 'o-trial@example.com', extra: { lsStatus: 'on_trial', expiresAt: '2026-12-25T00:00:00Z', cancelAtPeriodEnd: true } });
+    await semerCle(env, { plan: 'trial', email: 'o-trial@example.com', extra: { lsStatus: 'on_trial', expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(), cancelAtPeriodEnd: true } });
     await semerCle(env, { email: 'o-mort@example.com', extra: { revoked: true } });
   };
   const e1 = makeEnv(); await semer(e1);
@@ -722,7 +722,7 @@ const DOIT_ROUGIR = [
   '/config : clé try → trial', '/config : clé pack → pack',
   'admin/pro/create plan try', 'admin/pro/create pro + lsStatus pack',
   'admin/cfg/set accepte les 2 noms', 'admin/cfg/set : le plafond_mensuel posé par la route', 'admin/cfg/set refuse tout autre nom', 'admin/cfg/set : valeur vide',
-  'admin/swp/overview : plafond_mensuel', '/health annonce 1.36.0',
+  'admin/swp/overview : plafond_mensuel', '/health annonce 1.37.0',
 ];
 const DOIT_RESTER_VERT = [
   'plafond essai : 599 s → passe', 'plafond essai : une clé PRO ne écrit jamais',
@@ -735,7 +735,7 @@ const DOIT_RESTER_VERT = [
 let echecs = 0;
 const afficher = (nom, ok, detail) => { if (!ok) echecs++; console.log(`  ${ok ? 'OK   ' : 'ECHEC'} ${nom}${detail ? `  — ${detail}` : ''}`); };
 
-console.log('v1.36.0 (src/index.js) — comportements attendus');
+console.log('v1.37.0 (src/index.js) — comportements attendus');
 const actuel = (await import('../src/index.js')).default;
 const courants = await batterie(actuel);
 for (const [nom, ok, detail] of courants) afficher(nom, ok, detail);

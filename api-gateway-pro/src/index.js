@@ -75,7 +75,15 @@ import { compterCout, moteurGroq, dureeWav, jourParis, lireCouts } from './stt_c
 // Historique de version (1.32.0, livrée à part) : 1.32.0 (18/12/2026) : /api/visit et /api/click (GET) exposent `erreurs` (sections illisibles) au lieu de rendre 0 en silence ; champs existants inchangés (lot L0 du tableau de bord). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
 // v1.34.0 (18/12/2026) - Santé MAI et Groq, garde Pro et reprise par identifiant de coupure.
 // v1.35.0 (18/12/2026) - Provenance et couverture des coûts STT par jour de Paris.
-const VERSION = '1.36.0'; // Santé : vérifier l’activité non couverte après 2 h de silence.
+const VERSION = '1.37.0'; // Abonné plus jamais refusé après son essai ; compteur de volume sans arrondi.
+// v1.37.0 (2026-12-26) - Polar : 1 seule fonction (`appliquerAbonnement`) pour le webhook, l'état en attente et la synchro.
+//   A. `trial_end` reste rempli APRÈS l'essai : il était recopié dans `expiresAt`, et l'abonné qui venait de payer était
+//      refusé (« expired »). Un abonnement `active` n'a plus d'`expiresAt`. Essai jamais payé (`past_due`) : reste fermé.
+//   B. Résiliation annulée par le client : `endsAt` est effacé (il gardait l'ancienne date et aurait été coupé).
+//   C. Remboursement : ne ferme que la clé de l'achat remboursé (produit, abonnement), pas un remboursement partiel ; un
+//      abonnement remboursé ne se rouvre qu'à la période SUIVANTE, payée ; 1 pack remboursé sur 2 retire ses 30 jours.
+//   D. Événement plus ancien que le dernier appliqué (`modified_at`) : ignoré.
+//   E. stt_garde / stt_sante : compteur à la milliseconde, plus de fausse « collecte incomplète ».
                             // 1.33.0 (18/12/2026) : pack 30 jours sans renouvellement + essai gratuit sans carte (plan `try`, POST /api/trial, plafond a vie de 600 s d'audio). 1.31.1 (08/11/2026) : endpoint MAI de secours = subwhisper-pro-mai (l'ancienne ressource soustitrage-mai est supprimée). 1.31.0 (01/11/2026) : plafond mensuel en heures (plafond_heures.js, Pro 15 h, essai 2 h), compteur actif, refus eteint tant que cfg:plafond_mensuel n'est pas pose. 1.30.1 (01/11/2026) : stt_garde 1.1.0, pre-alerte Telegram a 80 % du coupe-circuit. 1.30.0 (01/11/2026) : garde-fous stt_garde.js (taille maximale cote serveur, coupe-circuit, reprise par le dashboard).
 // 1.29.0 (06/10/2026) : cout des transcriptions par moteur (P8) -- un evenement KV par transcription MAI ou Groq (aucune perte en parallele), GET /admin/stt-cout lu par le dashboard (onglet Moteurs). Module src/stt_cout.js (copie identique de la gateway principale). Aucun changement de reponse pour l'app. 1.28.0 (05/10/2026) : /config liste les NOMS de cles (1 list au lieu de 5 lectures de valeurs). 1.27.0 (05/10/2026) : alerte panne MAI seulement a la 2e panne en < 10 min (l'app reessaie 3 fois depuis v1.4.1 ; un 520 isole alertait pour rien). 1.26.0 (03/10/2026) : MAI-Transcribe-2 pour SubWhisper Pro -- POST /api/mai (quota transcription, decompte sur succes), GET /api/stt-engine?app=swp, GET|POST /admin/stt-engine?app=swp (interrupteur au dashboard, defaut groq), alerte Telegram <= 1/h sur VRAIE panne, AUCUNE bascule auto. Module src/stt_moteur.js (copie de la gateway principale).
 // v1.25.3 (2026-10-01) - API Polar : version EPINGLEE (en-tete Polar-Version).
@@ -1138,6 +1146,41 @@ async function handlePolarWebhook(request, env, ctx) {
   return res;
 }
 
+// v1.37.0 - état d'un abonnement Polar (`s`) reporté sur la clé (`d`). `internal` : statut traduit, ou null s'il est inconnu.
+function appliquerAbonnement(d, s, internal) {
+  const avant = d.lsStatusAssumed ? null : d.lsStatus; // un statut seulement supposé ne prouve aucun paiement
+  if (internal) {
+    d.lsStatus = internal;
+    d.plan = internal === 'on_trial' ? 'trial' : 'pro';
+    delete d.lsStatusAssumed;
+  }
+  // `trial_end` n'est la fin d'accès que PENDANT l'essai. Autres statuts : inchangé, donc un essai dont le 1er paiement
+  // échoue reste fermé, et un abonné en relance de paiement garde son accès.
+  if (internal === 'active') delete d.expiresAt;
+  else if (s.trial_end && (internal === 'on_trial' || !avant)) d.expiresAt = s.trial_end;
+  d.renewsAt = s.current_period_end ?? d.renewsAt ?? null;
+  const vivant = internal === 'active' || internal === 'on_trial';
+  if (vivant && s.cancel_at_period_end === false) d.endsAt = s.ends_at ?? null; // résiliation annulée
+  else d.endsAt = s.ends_at ?? (s.cancel_at_period_end ? s.current_period_end : null) ?? d.endsAt ?? null;
+  d.cancelAtPeriodEnd = !!s.cancel_at_period_end;
+  if (s.modified_at) d.polarModifiedAt = s.modified_at;
+}
+const plusAncien = (s, dernier) => Date.parse(s.modified_at) < Date.parse(dernier);
+
+// v1.37.0 - la recherche se fait par e-mail : sans ce filtre, rembourser DictoKey PC fermait la clé SubWhisper Pro du même client.
+async function concerneLaCle(data, d, scope, type, env) {
+  const app = data.product?.metadata?.app;
+  if (app && app !== scope) return false;
+  if (type === 'order.refunded' && data.status === 'partially_refunded') return false;
+  if (scope !== 'swp') return true;
+  if (type === 'benefit_grant.revoked' && data.benefit_id) {
+    const nos = await Promise.all(['cfg:polar_swp_benefit_id', 'cfg:polar_swp_pack_benefit_id'].map((n) => env.PRO_KV.get(n)));
+    if (nos.some(Boolean) && !nos.includes(String(data.benefit_id))) return false;
+  }
+  // L'achat d'un pack n'a pas d'abonnement (null) ; champ absent = ancien format, on garde la recherche par e-mail.
+  return data.subscription_id === undefined || String(data.subscription_id || '') === String(d.subscriptionId || '');
+}
+
 async function processPolarEvent(rawBody, env, ctx) {
   let payload;
   try { payload = JSON.parse(rawBody); } catch { return err('Invalid JSON', 400); }
@@ -1222,12 +1265,15 @@ async function processPolarEvent(rawBody, env, ctx) {
       // v1.33.0 - un ABONNE (ou un essai ancien) qui achète un pack : sa clé porte un abonnement Polar vivant. La
       // transformer en pack de 30 j couperait un client toujours prélevé. On ne touche à rien et Quang est prévenu
       // (remboursement ou crédit à la main). Aucun abonné actif aujourd'hui : cas rare, jamais silencieux.
-      if (d.source === 'polar' && d.subscriptionId && (d.lsStatus === 'active' || d.lsStatus === 'on_trial')) {
+      // v1.37.0 : clé fermée (remboursée) = pas d'accès en cours, le pack payé doit s'ouvrir.
+      if (!d.revoked && d.source === 'polar' && d.subscriptionId && (d.lsStatus === 'active' || d.lsStatus === 'on_trial')) {
         if (ctx?.waitUntil) ctx.waitUntil(telegramPanne(env, `⚠️ SubWhisper Pro : un client ayant un abonnement en cours a acheté un pack 30 jours. À traiter à la main (remboursement ou crédit) : ${email}`).catch(() => {}));
         return json({ ok: true, action: 'ignored', reason: 'pack on an active subscriber', pack: true });
       }
-      const finEnCours = d.lsStatus === 'pack' && d.expiresAt ? new Date(d.expiresAt).getTime() : 0;
+      const finEnCours = !d.revoked && d.lsStatus === 'pack' && d.expiresAt ? new Date(d.expiresAt).getTime() : 0;
       const base = Math.max(Date.now(), Number.isFinite(finEnCours) ? finEnCours : 0);
+      if (data.order_id) d.packs = [...(finEnCours > Date.now() && d.packs || []), String(data.order_id)];
+      else delete d.packs;
       d.plan = 'pro';
       d.lsStatus = 'pack';
       d.source = 'polar';
@@ -1237,6 +1283,8 @@ async function processPolarEvent(rawBody, env, ctx) {
       delete d.renewsAt;
       delete d.cancelAtPeriodEnd;
       delete d.lsStatusAssumed;
+      delete d.polarModifiedAt;
+      delete d.remboursee;
       d.revoked = false;
       d.polarLicenseKeyId = licenseKeyId;
 
@@ -1261,18 +1309,13 @@ async function processPolarEvent(rawBody, env, ctx) {
     if (pendingSub) {
       const pendingInternal = POLAR_STATUS_TO_INTERNAL[String(pendingSub.status || '')];
       if (pendingInternal) {
-        d.lsStatus = pendingInternal;
-        d.plan = pendingInternal === 'on_trial' ? 'trial' : 'pro';
-        delete d.lsStatusAssumed;
-        if (pendingSub.trial_end) d.expiresAt = pendingSub.trial_end;
-        d.renewsAt = pendingSub.current_period_end || d.renewsAt || null;
-        d.endsAt = pendingSub.ends_at || d.endsAt || null;
-        d.cancelAtPeriodEnd = !!pendingSub.cancel_at_period_end;
+        appliquerAbonnement(d, pendingSub, pendingInternal);
       }
       if (ctx?.waitUntil) ctx.waitUntil(env.PRO_KV.delete(`pendingsub:swp:${email}`));
     }
     if (!d.lsStatus) { d.lsStatus = 'active'; d.lsStatusAssumed = true; }
     d.revoked = false;
+    delete d.remboursee;
     d.source = 'polar';
     d.polarLicenseKeyId = licenseKeyId;
     d.subscriptionId = String(data.subscription_id || d.subscriptionId || '');
@@ -1302,8 +1345,11 @@ async function processPolarEvent(rawBody, env, ctx) {
       // l'etat reel (essai ? annule ? fin de periode ?) etait perdu POUR TOUJOURS,
       // et la cle naissait juste apres avec un `lsStatus` suppose « active ».
       // On le met en attente ; `benefit_grant.created` l'appliquera.
+      const attente = await env.PRO_KV.get(`pendingsub:swp:${email}`, 'json');
+      if (attente && plusAncien(data, attente.modified_at)) return json({ ok: true, action: 'ignored', reason: 'older event', type });
       await env.PRO_KV.put(`pendingsub:swp:${email}`, JSON.stringify({
         status: data.status || null,
+        modified_at: data.modified_at || null,
         type,
         trial_end: data.trial_end || null,
         current_period_end: data.current_period_end || null,
@@ -1331,17 +1377,12 @@ async function processPolarEvent(rawBody, env, ctx) {
       return json({ ok: true, action: 'ignored', reason: 'unknown status', status: raw });
     }
 
-    d.lsStatus = internal;
+    if (plusAncien(data, d.polarModifiedAt)) return json({ ok: true, action: 'ignored', reason: 'older event', type });
     d.source = 'polar';
-    d.plan = internal === 'on_trial' ? 'trial' : 'pro';
-    if (data.trial_end) d.expiresAt = data.trial_end; else if (internal !== 'on_trial') delete d.expiresAt;
-    d.renewsAt = data.current_period_end ?? d.renewsAt ?? null;
-    d.endsAt = data.ends_at ?? d.endsAt ?? null;
+    appliquerAbonnement(d, data, internal);
     // v1.23.0 - « actif mais deja resilie » : le dashboard doit pouvoir le dire AVANT
     // l'echeance, au lieu d'afficher un abonne comme acquis jusqu'au jour ou il
     // disparait. Ne change aucun acces : l'abonnement court jusqu'a `endsAt`.
-    d.cancelAtPeriodEnd = !!data.cancel_at_period_end;
-    delete d.lsStatusAssumed; // on tient un statut REEL : plus rien de suppose ici
 
     // ── Coupure. Deux temps, et il faut les DEUX :
     //  • `subscription.canceled` = « ne se renouvellera pas ». L'accès COURT jusqu'à
@@ -1354,8 +1395,9 @@ async function processPolarEvent(rawBody, env, ctx) {
     // 17/08 pour DictoKey PC (et pour l'Android) : on va au bout du mois payé.
     if (type === 'subscription.revoked' || internal === 'unpaid' || internal === 'expired') {
       d.revoked = true;
-    } else if (internal === 'active' || internal === 'on_trial') {
-      d.revoked = false;
+    } else if ((internal === 'active' || internal === 'on_trial') && (!d.remboursee || Date.parse(data.current_period_end) > Date.parse(d.remboursee))) {
+      d.revoked = false; // après un remboursement : seulement pour une période suivante
+      delete d.remboursee;
     }
 
     await env.PRO_KV.put(`pro:${key}`, JSON.stringify(d));
@@ -1369,13 +1411,25 @@ async function processPolarEvent(rawBody, env, ctx) {
       const key = await env.PRO_KV.get(`email:${scope}:${email}`);
       if (!key) continue;
       const d = await env.PRO_KV.get(`pro:${key}`, 'json');
-      if (!d) continue;
+      if (!d || !(await concerneLaCle(data, d, scope, type, env))) continue;
+      // Packs successifs : l'e-mail et `subscription_id: null` sont les mêmes, seule la commande les distingue.
+      const commande = String((type === 'order.refunded' ? data.id : data.order_id) || '');
+      if (d.lsStatus === 'pack' && commande && d.packs?.length) {
+        if (!d.packs.includes(commande)) return json({ ok: true, action: 'ignored', reason: 'pack order already closed or unknown', type });
+        d.packs = d.packs.filter((c) => c !== commande);
+        if (d.packs.length) {
+          d.expiresAt = new Date(new Date(d.expiresAt).getTime() - 30 * 86400 * 1000).toISOString();
+          await env.PRO_KV.put(`pro:${key}`, JSON.stringify(d));
+          return json({ ok: true, action: 'pack_shortened', email, expiresAt: d.expiresAt });
+        }
+      }
       d.revoked = true;
+      if (type === 'order.refunded') d.remboursee = d.renewsAt || new Date().toISOString();
       d.lastUsed = new Date().toISOString();
       await env.PRO_KV.put(`pro:${key}`, JSON.stringify(d));
       return json({ ok: true, action: 'revoked', email, app: scope });
     }
-    return json({ ok: true, action: 'ignored', reason: 'no key for this email' });
+    return json({ ok: true, action: 'ignored', reason: 'no matching key for this email' });
   }
 
   return json({ ok: true, action: 'ignored', type });
@@ -1941,18 +1995,11 @@ export default {
           }
           const s = await res.json().catch(() => ({}));
           const internal = POLAR_STATUS_TO_INTERNAL[String(s.status || '')] || null;
-          if (internal) {
-            d.lsStatus = internal;
-            d.plan = internal === 'on_trial' ? 'trial' : 'pro';
-            delete d.lsStatusAssumed;
-          } else if (s.status) {
+          appliquerAbonnement(d, s, internal);
+          if (!internal && s.status) {
             console.log(`[polar] unknown subscription status "${s.status}" - state kept`);
           }
-          if (s.current_period_end) d.renewsAt = s.current_period_end;
-          if (s.ends_at) d.endsAt = s.ends_at;
           if (s.started_at) d.startedAt = s.started_at;
-          if (s.trial_end) d.expiresAt = s.trial_end;
-          d.cancelAtPeriodEnd = !!s.cancel_at_period_end;
           if (typeof s.amount === 'number') d.amountCents = s.amount;
           if (s.currency) d.currency = s.currency;
           d.lsStatusCheckedAt = new Date().toISOString();

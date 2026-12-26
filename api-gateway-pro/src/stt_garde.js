@@ -20,6 +20,8 @@ export const MESSAGE_TROP_GROS = 'Fichier trop volumineux : 25 Mo maximum.';
 export const MESSAGE_COUPE = 'La transcription est momentanément suspendue. Réessaie un peu plus tard.';
 
 const jour = (decalage, maintenant) => new Date(maintenant - decalage * 86400000).toISOString().slice(0, 10);
+// À la milliseconde : arrondir à la seconde à CHAQUE audio faisait dériver le compteur (118 s au lieu de 118,48 après 2 audios).
+const ms = (s) => Math.round(s * 1000) / 1000;
 const entier = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 
 /** Refus AVANT de lire le corps, d'après l'en-tête. null = laisser passer (un en-tête absent se revérifie ensuite). */
@@ -65,7 +67,7 @@ export async function compterVolume(kv, sec, alerter, maintenant = Date.now()) {
     if (!s) return { coupe: false };
     const j = jour(0, maintenant);
     const total = entier(await kv.get(`cc:jour:${j}`)) + s;
-    await kv.put(`cc:jour:${j}`, String(Math.round(total)), { expirationTtl: TTL_COMPTEUR });
+    await kv.put(`cc:jour:${j}`, String(ms(total)), { expirationTtl: TTL_COMPTEUR });
     const base = entier(await kv.get(`cc:repris:${j}`));
     const seuil = await seuilDuJour(kv, maintenant);
     if (total - base < seuil) {
@@ -116,7 +118,7 @@ export async function etatGarde(kv, maintenant = Date.now(), portee = ['mobile',
     const coupe = brut ? JSON.parse(brut) : null;
     const coupure_id = identifiant(coupe);
     const compteur_s = entier(compteur), base_s = entier(base);
-    return { ...etat, coupe, compteur_s, base_s, retenu_s: compteur_s - base_s, seuil_s: seuil,
+    return { ...etat, coupe, compteur_s, base_s, retenu_s: ms(compteur_s - base_s), seuil_s: seuil,
       heuresDuJour: Math.round(compteur_s / 360) / 10, seuilHeures: Math.round(seuil / 360) / 10,
       coupure_id, reprise_possible: !!coupure_id };
   } catch { return etat; }
