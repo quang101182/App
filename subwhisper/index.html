@@ -12,7 +12,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙</text></svg>">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.svg">
-<title>SubWhisper v9.68</title>
+<title>SubWhisper v9.69</title>
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -1143,13 +1143,12 @@ body.light .wt.cur{background:rgba(91,71,232,.2);box-shadow:0 0 0 1px rgba(91,71
 <header>
   <div class="logo">
     <div class="logo-text"><span class="logo-sub">Sub</span><span class="logo-whisper">Whisper</span></div>
-    <span class="ver-badge">v9.68</span>
+    <span class="ver-badge">v9.69</span>
     <button class="pwa-install" id="pwaInstall" onclick="installPWA()" title="Installer l'app sur l'ecran d'accueil">&#8615; Install</button>
   </div>
   <div class="hdr-r">
     <div id="apiBar" title="Clés API configurées">
       <span class="achip" id="achipGRQ" title="Groq · transcription gratuite • minimum requis"><span class="adot" id="adotGRQ"></span><span class="achip-lbl">GRQ</span></span>
-      <span class="achip" title="OpenAI · transcription alternative"><span class="adot" id="adotOAI"></span><span class="achip-lbl">OAI</span></span>
       <span class="achip" title="DeepSeek · traduction + IA • optimal CJK"><span class="adot" id="adotDSK"></span><span class="achip-lbl">DSK</span></span>
       <span class="achip" title="Gemini · traduction + IA"><span class="adot" id="adotGEM"></span><span class="achip-lbl">GEM</span></span>
       <span class="achip" title="Azure · traduction fallback"><span class="adot" id="adotAZR"></span><span class="achip-lbl">AZR</span></span>
@@ -1488,7 +1487,7 @@ body.light .wt.cur{background:rgba(91,71,232,.2);box-shadow:0 0 0 1px rgba(91,71
 </div>
 
 <footer>
-  <span class="ft">SubWhisper v9.68 &middot; AssemblyAI &middot; Azure Translator</span>
+  <span class="ft">SubWhisper v9.69 &middot; AssemblyAI &middot; Azure Translator</span>
   <span class="ft">Universal-3-pro &middot; 99 langues</span>
 </footer>
 
@@ -1526,8 +1525,8 @@ var _timeupdateHighlight = null;
 var _timeupdateOverlay = null;
 
 // ── API STATUS INDICATORS ─────────────────────────────────
-var API_DOTS = { OAI:'none', GEM:'none', AAI:'none', AZR:'none', GRQ:'none', WRK:'none', DSK:'none', GWY:'none' };
-var API_LABELS = ['AUCUNE','BASIQUE','STANDARD','AVANCÉ','TOP','ELITE','MAX','MAX+'];
+var API_DOTS = { GEM:'none', AAI:'none', AZR:'none', GRQ:'none', WRK:'none', DSK:'none', GWY:'none' };
+var API_LABELS = ['AUCUNE','BASIQUE','STANDARD','AVANCÉ','TOP','ELITE','MAX+'];
 var API_COLORS = ['#606070','#ff4d6d','#f59e0b','#7c6aff','#00d4aa','#00d4aa','#00d4aa','#00d4aa'];
 
 function setDot(id, state) {
@@ -1548,22 +1547,14 @@ function updateApiLevel() {
     return;
   }
   // GWY = connecteur, pas comptabilisé comme feature
-  var FEATURE_DOTS = ['GRQ','OAI','DSK','GEM','AAI','AZR','WRK'];
+  var FEATURE_DOTS = ['GRQ','DSK','GEM','AAI','AZR','WRK'];
   var score = FEATURE_DOTS.filter(function(k){ return API_DOTS[k] === 'ok'; }).length;
-  fill.style.width      = Math.round(score / 7 * 100) + '%';
+  fill.style.width      = Math.round(score / 6 * 100) + '%';
   fill.style.background = API_COLORS[score] || '#606070';
   lbl.textContent       = API_LABELS[score] || '–';
   lbl.style.color       = API_COLORS[score] || '';
 }
 
-async function pingOAI(key) {
-  try {
-    setDot('OAI','key');
-    var ctrl = new AbortController(); setTimeout(function(){ ctrl.abort(); }, 10000);
-    var r = await fetch('https://api.openai.com/v1/models', { headers:{'Authorization':'Bearer '+key}, signal:ctrl.signal });
-    setDot('OAI', r.ok ? 'ok' : 'err');
-  } catch(e) { setDot('OAI', 'err'); }
-}
 async function pingGEM(key) {
   try {
     setDot('GEM','key');
@@ -1738,7 +1729,6 @@ function init() {
 }
 
 function getApiKey()    { return ''; }
-function getOpenAIKey() { return ''; }
 function getGeminiKey()   { return ''; }
 function getDeepSeekKey() { return ''; }
 function getAIEngine()    { return document.getElementById('aiEngine')?.value || 'gemini'; }
@@ -1823,7 +1813,7 @@ async function _fetchGatewayConfig() {
     if (gwDot) gwDot.classList.add('required');
     document.getElementById('gatewayInfo').textContent = '⚠️ Entrez votre GATEWAY SECRET';
     // Reset tous les dots API à none
-    ['GRQ','OAI','GEM','DSK','AAI','AZR'].forEach(function(d){ setDot(d,'none'); });
+    ['GRQ','GEM','DSK','AAI','AZR'].forEach(function(d){ setDot(d,'none'); });
     initDiagDrive();
     updateSbtn();
     return;
@@ -1843,7 +1833,7 @@ async function _fetchGatewayConfig() {
     var apis = cfg.apis || [];
     document.getElementById('gatewayInfo').textContent = '✅ ' + apis.length + ' APIs: ' + (apis.join(', ') || '—');
     // Allumer les dots individuels selon les APIs actives dans le gateway
-    var GW_DOT_MAP = { GROQ:'GRQ', OPENAI:'OAI', GEMINI:'GEM', DEEPSEEK:'DSK', ASSEMBLYAI:'AAI', AZURE:'AZR' };
+    var GW_DOT_MAP = { GROQ:'GRQ', GEMINI:'GEM', DEEPSEEK:'DSK', ASSEMBLYAI:'AAI', AZURE:'AZR' };
     Object.keys(GW_DOT_MAP).forEach(function(api) {
       setDot(GW_DOT_MAP[api], apis.indexOf(api) !== -1 ? 'ok' : 'none');
     });
@@ -1882,7 +1872,7 @@ function toggleTheme() {
   if (metaTheme) metaTheme.content = isLight ? '#f0f0f6' : '#080810';
 }
 
-function updateSbtn() { document.getElementById('sb').disabled = !selFile || (!getOpenAIKey() && !getApiKey() && !getGroqKey() && API_DOTS['GWY'] !== 'ok'); }
+function updateSbtn() { document.getElementById('sb').disabled = !selFile || (!getApiKey() && !getGroqKey() && API_DOTS['GWY'] !== 'ok'); }
 
 // ── FILE PICKER ───────────────────────────────────────────
 function openFilePicker() {
@@ -1998,16 +1988,15 @@ function clearFile() {
 // ── TRANSCRIPTION ─────────────────────────────────────────
 async function transcribe() {
   if (!selFile) return;
-  if (!getOpenAIKey() && !getApiKey() && !getGroqKey() && API_DOTS['GWY'] !== 'ok') { showErr('Gateway non connectée. Entrez votre GATEWAY SECRET dans les paramètres (⚙️).'); toggleConfig(); return; }
+  if (!getApiKey() && !getGroqKey() && API_DOTS['GWY'] !== 'ok') { showErr('Gateway non connectée. Entrez votre GATEWAY SECRET dans les paramètres (⚙️).'); toggleConfig(); return; }
   collapseFilePrev();
   if ((document.getElementById('sttEngine')?.value || 'auto') === 'auto') {   // v9.64 : etat du dashboard a l'instant T
     await refreshSttAuto();
     appendLog('🎛️ Moteur STT (dashboard) : ' + (_sttAuto.label || _sttAuto.engine) +
               (_sttAuto.lu ? '' : ' — lecture impossible, defaut'));
   }
-  // Priorité : Groq > Gateway > OpenAI > AAI
+  // Priorité : Groq > Gateway > AAI
   if (getGroqKey() || API_DOTS['GWY'] === 'ok') { await transcribeGroq(); return; }
-  if (getOpenAIKey()) { await transcribeOpenAI(); return; }
   var apiKey = getApiKey();
   try { localStorage.setItem('sw_apikey', apiKey); } catch(e) {}
   wordData = [];
@@ -2118,158 +2107,6 @@ function startPoll(jobId, outLang) {
       }
     } catch(e) {}
   }, 3000);
-}
-
-// ── OPENAI TRANSCRIPTION ──────────────────────────────────
-async function transcribeOpenAI() {
-  var key = getOpenAIKey();
-  if (!selFile) return;
-  wordData = [];
-  _abortCtrl = new AbortController();
-  startChrono(); clearLiveLog();
-  hideErr(); hideRes(); setProg(true);
-  document.getElementById('sb').disabled = true;
-  document.getElementById('cb').classList.add('vis');
-  setSt('');
-  try {
-    var srcLang = document.getElementById('srcLang').value;
-    var outLang = document.getElementById('outLang').value;
-    var MAX_BYTES = 24 * 1024 * 1024; // 24MB safety margin (~13min à 16kHz mono)
-    var srt;
-
-    if (selFile.size <= MAX_BYTES) {
-      // ── Fichier unique ───────────────────────────────────
-      setPct(10, 'Envoi OpenAI'); setLog('Envoi à whisper-1...');
-      var res = await transcribeChunkOpenAI(selFile, srcLang, key, 1, 1, 0);
-      detectedLang = res.lang;
-      srt = res.srt;
-      setPct(80, 'Transcription OK');
-      setLog('Transcription terminée — ' + res.segments.length + ' segments · ' + (detectedLang || 'lang?'));
-      logChunkReport(1, 1, res.segments, 0, null, res.rawSegments);
-    } else {
-      // ── Fichier volumineux : auto-chunking ───────────────
-      var isWavFile = /\.wav$/i.test(selFile.name) || selFile.type === 'audio/wav';
-      var workerUrl = getWorkerUrl();
-      if (!isWavFile && workerUrl) {
-        // Déléguer au cloud via Worker
-        await transcribeCloud(workerUrl, srcLang, outLang, key, getGatewayKey(), GATEWAY_URL);
-        return;
-      }
-      if (isWavFile) {
-        // ── Branche WAV byte slicing (0 AudioContext, pic RAM ~24MB) ──
-        setPct(3, 'Lecture WAV'); setLog('WAV > 24MB — lecture header et découpe bytes...');
-        var rawBuf = await selFile.arrayBuffer();
-        var wavMeta = parseWavHeader(rawBuf);
-        if (!wavMeta) throw new Error('WAV invalide — header non parseable. Essayez d\'extraire l\'audio depuis le fichier source.');
-        // Calcul des chunks (aligné sur frame boundary)
-        var chunkMaxPCM = MAX_BYTES - 44; // réserver 44 bytes pour le header
-        var framesPerChunk = Math.floor(chunkMaxPCM / wavMeta.frameSize);
-        var chunkPCMBytes  = framesPerChunk * wavMeta.frameSize;
-        var chunkDurSec    = framesPerChunk / wavMeta.sampleRate;
-        var totalWavChunks = Math.ceil(wavMeta.dataSize / chunkPCMBytes);
-        var totalDurMin    = Math.round(wavMeta.dataSize / wavMeta.bytesPerSec / 60);
-        setLog('WAV ' + totalDurMin + 'min — ' + totalWavChunks + ' tranches PCM (~' + Math.round(chunkDurSec/60) + 'min chacune, sans décodage)...');
-        var allSegments = [];
-        detectedLang = srcLang || '';
-        for (var ci = 0; ci < totalWavChunks; ci++) {
-          var pcmStart   = wavMeta.dataOffset + ci * chunkPCMBytes;
-          var pcmEnd     = Math.min(pcmStart + chunkPCMBytes, wavMeta.dataOffset + wavMeta.dataSize);
-          var pcmLen     = pcmEnd - pcmStart;
-          var offsetSec  = ci * chunkDurSec;
-          setPct(10 + Math.round((ci / totalWavChunks) * 68), 'Slice ' + (ci+1) + '/' + totalWavChunks);
-          setLog('Transcription slice ' + (ci+1) + '/' + totalWavChunks + ' (' + Math.round(offsetSec/60) + 'min→' + Math.round((offsetSec + pcmLen/wavMeta.bytesPerSec)/60) + 'min)...');
-          // Construire nouveau WAV header + slice PCM brut → pas de copie, ArrayBuffer.slice
-          var hdr  = buildWavChunkHdr(wavMeta, pcmLen);
-          var pcm  = rawBuf.slice(pcmStart, pcmEnd);
-          var blob = new Blob([hdr, pcm], {type:'audio/wav'});
-          var chunkFile = new File([blob], 'slice_'+ci+'.wav', {type:'audio/wav'});
-          var actualChunkDurSecOAI = pcmLen / wavMeta.bytesPerSec;
-          var res = await transcribeChunkOpenAI(chunkFile, srcLang, key, ci+1, totalWavChunks, offsetSec, actualChunkDurSecOAI);
-          if (ci === 0) detectedLang = res.lang || detectedLang;
-          logChunkReport(ci+1, totalWavChunks, res.segments, offsetSec, actualChunkDurSecOAI, res.rawSegments);
-          allSegments = allSegments.concat(res.segments);
-        }
-        rawBuf = null; // libérer mémoire explicitement
-        srt = allSegments.map(function(seg, i) {
-          return (i+1)+'\n'+secToSrtTime(seg.start)+' --> '+secToSrtTime(seg.end)+'\n'+(seg.text||'').trim();
-        }).join('\n\n') + '\n';
-        setPct(78, 'Assemblage'); setLog('Assemblage SRT — ' + allSegments.length + ' segments · ' + totalWavChunks + ' slices · ' + (detectedLang||'lang?'));
-        logAssemblySummary(allSegments, totalWavChunks);
-      } else {
-        // ── Branche AudioContext (MP4/MKV/MP3 etc.) ──────────
-        setPct(3, 'Décodage'); setLog('Fichier volumineux — décodage audio...');
-        var arrayBuf = await selFile.arrayBuffer();
-        var tmpCtx = new (window.AudioContext || window.webkitAudioContext)();
-        var decoded;
-        try { decoded = await tmpCtx.decodeAudioData(arrayBuf); }
-        catch(e) { try { tmpCtx.close(); } catch(e2) {} throw new Error('Format non décodable — essayez MP4/H.264 ou extrayez l\'audio WAV d\'abord'); }
-        try { tmpCtx.close(); } catch(e2) {}
-        // Chunking par durée : 1 OfflineAudioContext par chunk (évite la limite browser sur grands buffers)
-        var targetSR = 16000;
-        var chunkDurSec = Math.floor(MAX_BYTES / (targetSR * 2)); // ~786s = ~13min par chunk
-        var totalChunks = Math.ceil(decoded.duration / chunkDurSec);
-        setLog('Découpage en ' + totalChunks + ' chunks (~13min) sur ' + Math.round(decoded.duration/60) + 'min...');
-        var allSegments = [];
-        detectedLang = srcLang || '';
-        for (var ci = 0; ci < totalChunks; ci++) {
-          var chunkStartSec = ci * chunkDurSec;
-          var chunkActualDur = Math.min(chunkDurSec, decoded.duration - chunkStartSec);
-          setPct(15 + Math.round((ci / totalChunks) * 60), 'Chunk ' + (ci+1) + '/' + totalChunks);
-          setLog('Resample + transcription chunk ' + (ci+1) + '/' + totalChunks + ' (' + Math.round(chunkStartSec/60) + 'min→' + Math.round((chunkStartSec+chunkActualDur)/60) + 'min)...');
-          // OfflineAudioContext dédié à ce chunk uniquement
-          var offCtx = new OfflineAudioContext(1, Math.ceil(chunkActualDur * targetSR), targetSR);
-          var bufSrc = offCtx.createBufferSource();
-          bufSrc.buffer = decoded;
-          bufSrc.connect(offCtx.destination);
-          bufSrc.start(0, chunkStartSec, chunkActualDur); // offset dans le buffer original
-          var resampled = await offCtx.startRendering();
-          var wavBuf = encodeWav(resampled);
-          var chunkFile = new File([new Blob([wavBuf], {type:'audio/wav'})], 'chunk_'+ci+'.wav', {type:'audio/wav'});
-          var res = await transcribeChunkOpenAI(chunkFile, srcLang, key, ci+1, totalChunks, chunkStartSec, chunkActualDur);
-          if (ci === 0) detectedLang = res.lang || detectedLang;
-          logChunkReport(ci+1, totalChunks, res.segments, chunkStartSec, chunkActualDur, res.rawSegments);
-          allSegments = allSegments.concat(res.segments);
-        }
-        srt = allSegments.map(function(seg, i) {
-          return (i+1)+'\n'+secToSrtTime(seg.start)+' --> '+secToSrtTime(seg.end)+'\n'+(seg.text||'').trim();
-        }).join('\n\n') + '\n';
-        setPct(78, 'Assemblage'); setLog('Assemblage SRT — ' + allSegments.length + ' segments · ' + totalChunks + ' chunks · ' + (detectedLang||'lang?'));
-        logAssemblySummary(allSegments, totalChunks);
-      }
-    }
-
-    var finalSrt = srt;
-    var wasTranslated = false;
-    _rawGroqSrt = srt; // Batch Lab: stocker brut transcription pour bouton téléchargement
-    _diagSteps.transcription_engine = 'openai';   // etait 'assemblyai' — mauvais moteur dans les DIAG
-    var skipTranslation = (outLang === 'same') || (detectedLang && detectedLang === outLang);
-    if (!skipTranslation) {
-      if (hasTranslationEngine()) {
-        try {
-            setPct(90, 'Traduction');
-            finalSrt = await translateSRT(srt, detectedLang, outLang);
-            wasTranslated = (finalSrt !== srt);
-        } catch(e) { showErr('Traduction échouée : ' + (e.message||String(e)) + '\nSRT sans traduction conservé.'); }
-      }
-    }
-    srtTxt = finalSrt;
-    setPct(100, 'Terminé'); setLog('Terminé');
-    document.getElementById('cb').classList.remove('vis');
-    var tgtLang = (outLang !== 'same') ? outLang : null;
-    setTimeout(function() {
-      var dur2 = chronoElapsed();
-      setProg(false);
-      showRes(finalSrt, detectedLang, tgtLang, wasTranslated, wordData);
-      saveHistory({ name: origName, srt: finalSrt, srcLang: detectedLang, tgtLang: tgtLang, wasTranslated: wasTranslated, ts: Date.now(), size: selFile ? selFile.size : 0, duration: dur2 });
-      updateSbtn();
-    }, 400);
-  } catch(e) {
-    if (e.name === 'AbortError') return;
-    setProg(false);
-    document.getElementById('cb').classList.remove('vis');
-    showErr(e.message || String(e));
-    updateSbtn(); setSt('err');
-  }
 }
 
 // ── GROQ TRANSCRIPTION ────────────────────────────────────
@@ -2413,14 +2250,7 @@ async function transcribeGroq() {
     }, 400);
   } catch(e) {
     if (e.name === 'AbortError') return;
-    // Fallback OpenAI si Groq retourne 401 (clé invalide)
     var isAuthErr = /401|invalid api key|authentication/i.test(e.message || '');
-    if (isAuthErr && getOpenAIKey()) {
-      setDot('GRQ','err');
-      showErr('⚠️ Clé Groq invalide (401) — passage automatique en OpenAI...');
-      await transcribeOpenAI();
-      return;
-    }
     setProg(false);
     document.getElementById('cb').classList.remove('vis');
     showErr((e.message || String(e)) + (isAuthErr ? '\n→ Clé Groq invalide. Générez-en une sur console.groq.com' : ''));
@@ -2621,38 +2451,6 @@ async function pollCloudJob(base, jobId, outLang) {
       }
     }, 3000);
   });
-}
-
-async function transcribeChunkOpenAI(file, srcLang, key, chunkNum, totalChunks, offsetSec, chunkDurSec) {
-  var formData = new FormData();
-  formData.append('file', file);
-  formData.append('model', 'whisper-1');
-  formData.append('response_format', 'verbose_json');
-  formData.append('timestamp_granularities[]', 'segment');
-  if (srcLang && srcLang !== '') formData.append('language', srcLang);
-  var _gwKeyOAI = getGatewayKey();
-  var _oaiUrl = _gwKeyOAI ? GATEWAY_URL + '/api/openai' : 'https://api.openai.com/v1/audio/transcriptions';
-  var _oaiHdr = _gwKeyOAI ? { 'Authorization': 'Bearer ' + _gwKeyOAI, 'X-Api-Path': '/v1/audio/transcriptions' } : { 'Authorization': 'Bearer ' + key };
-  var resp = await fetch(_oaiUrl, { method: 'POST', headers: _oaiHdr, body: formData, signal: _abortCtrl ? _abortCtrl.signal : undefined });
-  if (!resp.ok) {
-    var errData = await resp.json().catch(function() { return {}; });
-    throw new Error('OpenAI chunk ' + chunkNum + '/' + totalChunks + ' — ' + (errData.error ? errData.error.message : resp.statusText));
-  }
-  var data = await resp.json();
-  var rawLang = (data.language || '').toLowerCase();
-  var lang = WHISPER_LANG[rawLang] || srcLang || rawLang || '';
-  var maxRelEnd = chunkDurSec || Infinity;
-  var rawSegs = data.segments || [];
-  var segments = rawSegs.map(function(seg) {
-    var relStart = seg.start || 0;
-    var relEnd = Math.min(seg.end || 0, relStart + 30, maxRelEnd);
-    return { start: relStart + offsetSec, end: relEnd + offsetSec, text: seg.text || '' };
-  });
-  var rawSegmentsForLog = rawSegs.map(function(seg) { return { start: seg.start || 0, end: seg.end || 0 }; });
-  var srt = segments.map(function(seg, i) {
-    return (i+1)+'\n'+secToSrtTime(seg.start)+' --> '+secToSrtTime(seg.end)+'\n'+seg.text.trim();
-  }).join('\n\n') + '\n';
-  return { srt: srt, lang: lang, segments: segments, rawSegments: rawSegmentsForLog };
 }
 
 // Gemini attend du BCP-47 (`fr-FR`), la ou l'app manipule de l'ISO court (`fr`).
@@ -3133,15 +2931,6 @@ function encodeWavFromSamples(samples, sampleRate) {
   ws(36,'data'); v.setUint32(40,dataLen,true);
   new Uint8Array(buf,44).set(new Uint8Array(int16.buffer));
   return buf;
-}
-
-function buildSRTFromOpenAISegments(segments) {
-  if (!segments || !segments.length) return '';
-  return segments.map(function(seg, i) {
-    var start = secToSrtTime(seg.start || 0);
-    var end   = secToSrtTime(seg.end   || 0);
-    return (i + 1) + '\n' + start + ' --> ' + end + '\n' + (seg.text || '').trim();
-  }).join('\n\n') + '\n';
 }
 
 function secToSrtTime(sec) {
@@ -4809,7 +4598,7 @@ async function exportDiag() {
   var engine = getAIEngine();
   var diag = {
     type: 'DIAG',
-    version: 'v9.68',
+    version: 'v9.69',
     date: new Date().toISOString(),
     file: origName || 'unknown',
     lang_source: src,

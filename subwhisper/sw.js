@@ -1,4 +1,4 @@
-var CACHE = 'subwhisper-v9.67';
+var CACHE = 'subwhisper-v9.69';
 var FILES = ['./', './index.html', './prompts.js'];
 
 self.addEventListener('install', function(e) {
