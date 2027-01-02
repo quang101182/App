@@ -29,7 +29,7 @@ import moderation as mod             # v2.6.0 : refus reconnus, alertes persista
 import depenses as dep               # v2.6.0 : registre des depenses en ajout seul
 from datetime import datetime
 
-VERSION = "2.14.0"  # 2.14.0 (02/10) : un relais (Kimi / Pixtral) a renvoye « faits » en LISTE -> plantage dans latiniser APRES l'analyse payee, et vision.json n'etait ecrit qu'APRES latiniser : 0,61 $ perdus. Les champs texte sont ramenes au bon type (_txt) et vision.json est ecrit AVANT toute etape qui peut echouer ;  # 2.13.0 (28/09, S16) : Gemini qui refuse EN TOUTES LETTRES = Refus (relais), plus « JSON illisible » ;
+VERSION = "2.14.1"  # 2.14.1 (02/01/2027) : prix de Gemini 3.6 Flash doublé par Google ;  # 2.14.0 (02/10) : un relais (Kimi / Pixtral) a renvoye « faits » en LISTE -> plantage dans latiniser APRES l'analyse payee, et vision.json n'etait ecrit qu'APRES latiniser : 0,61 $ perdus. Les champs texte sont ramenes au bon type (_txt) et vision.json est ecrit AVANT toute etape qui peut echouer ;  # 2.13.0 (28/09, S16) : Gemini qui refuse EN TOUTES LETTRES = Refus (relais), plus « JSON illisible » ;
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCES = os.path.normpath(os.environ.get("MANGA_SOURCES_DIR") or os.path.join(HERE, "..", "sources"))
 GATEWAY = "https://api-gateway.quang101182.workers.dev"
@@ -37,10 +37,10 @@ LOGF = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "manga-studio", "narra
 
 # Tarifs $/Mtok (entree, sortie). Pixtral : offre gratuite (plafonnee) ; si elle passe
 # payante, le cout affiche sera faux dans le bon sens (sous-estime) -> a surveiller.
-# gemini-3.6-flash : tarif de LANCEMENT jusqu'au 31/12/2026 (0,75 / 3,75), puis 1,50 / 7,50 ; le raisonnement
+# gemini-3.6-flash : 1,50 / 7,50 depuis le 01/01/2027 (0,75 / 3,75 avant, page officielle relue le 02/01/2027) ; le raisonnement
 # ("thoughts") est facture au prix de la sortie (OpenRouter / pricepertoken, releve le 21/09/2026).
 PRIX = {"pixtral-12b-latest": (0.0, 0.0), "kimi-k3": (3.0, 15.0), "deepseek-v4-flash": (0.30, 1.20),
-        "gemini-3.6-flash": (0.75, 3.75)}
+        "gemini-3.6-flash": (1.50, 7.50)}
 PRIX_TTS_CHAR = 30.0 / 1e6        # Chirp 3 HD, ~30 $/M caracteres (valeur deja retenue par smart-reader)
 ENGINES = {"pixtral": ("/api/mistral", "pixtral-12b-latest"), "kimi": ("/api/kimi", "kimi-k3"),
            # Gemini passe par son API NATIVE : l'interface compatible OpenAI exige la cle dans l'en-tete
